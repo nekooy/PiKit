@@ -397,6 +397,16 @@ fun PiPopupHostProvider(
 ) {
     val host = remember { PiPopupHost() }
     val backdrop = rememberPiBackdrop(base)
+    // Publish the scene recording upward for the toast. The toast is drawn above every
+    // page, so it cannot read `LocalPiBackdrop`; this relay hands it the same layer the
+    // menus sample without recording the scene a second time.
+    val scene = LocalPiSceneBackdrop.current
+    DisposableEffect(scene, backdrop) {
+        if (scene != null && backdrop != null) scene.attach(backdrop)
+        onDispose {
+            if (scene != null && backdrop != null) scene.detach(backdrop)
+        }
+    }
     CompositionLocalProvider(LocalPiPopupHost provides host) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {

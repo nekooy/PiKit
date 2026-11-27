@@ -36,4 +36,17 @@ class ForkRecordsTest {
     fun `past the end is refused`() {
         assertNull(forkRecords(lines, 3))
     }
+
+    @Test
+    fun `a prompt ordinal ignores the tool records inside a turn`() {
+        val toolCall = """{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"bash","arguments":{}}]}}"""
+        val toolResult = """{"type":"message","message":{"role":"toolResult","toolCallId":"c","content":[{"type":"text","text":"ok"}]}}"""
+        val secondUser = """{"type":"message","message":{"role":"user","content":[{"type":"text","text":"again"}]}}"""
+        val secondAnswer = """{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}"""
+        val session = listOf(header, user, answer, secondUser, toolCall, toolResult, secondAnswer)
+
+        assertEquals(0 to 2, forkPromptBounds(session, 0))
+        assertEquals(2 to 6, forkPromptBounds(session, 1))
+        assertNull(forkPromptBounds(session, 2))
+    }
 }

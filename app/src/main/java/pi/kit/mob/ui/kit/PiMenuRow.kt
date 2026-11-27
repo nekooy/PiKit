@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassMotion
@@ -112,6 +113,16 @@ fun PiMenuRow(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     summary: String? = null,
+    /**
+     * How many lines [summary] may take.
+     *
+     * The library's `GlassPopupItem` gives a summary one line, and that is the default
+     * here: a menu whose summaries wrap to two lines has three row heights (44dp, 60dp,
+     * 79dp) in one panel, which is the "rows look unevenly spaced" defect. The two
+     * menus whose summary is deliberately two facts on two lines — the model row's
+     * "no key" and a workspace's long path — pass 2 explicitly.
+     */
+    summaryLines: Int = 1,
     enabled: Boolean = true,
     /**
      * Whether this row is the chosen member of a set, or null for a row that acts.
@@ -187,15 +198,17 @@ fun PiMenuRow(
     val pressRadius = remember { GlassPopupDefaults.ItemPressRadius }
     val pressInset = GlassPopupDefaults.ItemPressInset
     val titleInk = when {
-        !enabled -> MiuixTheme.colorScheme.disabledOnSurface
+        // Miuix draws a disabled popup row by fading the row's own content colour to
+        // 40%, not by swapping in the page's disabled grey: the popup is a blurred
+        // surface, so a fixed grey drifts with whatever is behind it.
+        !enabled -> titleColor.copy(alpha = DISABLED_ROW_ALPHA)
         selected == true -> MiuixTheme.colorScheme.primary
         else -> titleColor
     }
-    val summaryInk = if (enabled) {
-        MiuixTheme.colorScheme.onSurfaceVariantSummary
-    } else {
-        MiuixTheme.colorScheme.disabledOnSurface
-    }
+    // `onSurfaceContainerVariant` is the opaque variant role Miuix's own popup row
+    // uses. `onSurfaceVariantSummary` is the page's translucent subtitle role, and a
+    // translucent ink on glass changes contrast with the page underneath.
+    val summaryInk = MiuixTheme.colorScheme.onSurfaceContainerVariant
 
     Row(
         modifier = modifier
@@ -243,7 +256,7 @@ fun PiMenuRow(
                     text = summary,
                     style = MiuixTheme.textStyles.body2,
                     color = summaryInk,
-                    maxLines = 2,
+                    maxLines = summaryLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -283,4 +296,25 @@ private fun pressColor(): Color = if (MiuixTheme.colorScheme.background.luminanc
     Color.White.copy(alpha = 0.1f)
 } else {
     Color.Black.copy(alpha = 0.1f)
+}
+
+/** Miuix's disabled popup row: the row's own ink at 40%, not a second grey role. */
+private const val DISABLED_ROW_ALPHA = 0.4f
+
+/**
+ * The line between two groups of a menu.
+ *
+ * The popup's own constants, not a call-site number: a destructive row separated
+ * from the choices above it is a group boundary, and a menu with no boundary is a
+ * list in which "delete" is one more choice.
+ */
+@Composable
+fun PiMenuDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(
+            horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
+            vertical = GlassPopupDefaults.DividerPaddingVertical,
+        ),
+        thickness = GlassPopupDefaults.DividerThickness,
+    )
 }

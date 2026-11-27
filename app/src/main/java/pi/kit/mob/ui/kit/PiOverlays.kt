@@ -1,11 +1,14 @@
 package pi.kit.mob.ui.kit
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.background
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -67,6 +69,7 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.layout.DialogDefaults
@@ -408,10 +411,12 @@ fun <T : Any> rememberLastPresent(value: T?): T? {
  * which is the cramped single-column look the previous settings sheets had. 16dp
  * plus a section card's own 16dp is the density the reference uses.
  *
- * [content] is a plain composable rather than a `ColumnScope`: Miuix's sheet wraps
- * the content in its own padding and scrolling, and a caller that wants a column
- * still composes one. Passing the scope through would have looked tidier and made
- * the sheet's own layout impossible to reason about from a call site.
+ * [content] is a plain composable rather than a `ColumnScope`: Miuix's sheet owns
+ * the window, its header and its dismiss gestures, and a caller that wants a column
+ * still composes one. In 0.9.5-rc01 the glass sheet's header overlays the body and the
+ * library hands the caller a `PaddingValues` whose top is the measured header height;
+ * the wrapper applies it before composing [content], so no sheet can start its first
+ * line under the title.
  */
 @Composable
 fun PiSheet(
@@ -440,9 +445,18 @@ fun PiSheet(
             endAction = endAction,
             insideMargin = insideMargin,
             onDismissRequest = onDismiss,
-        ) {
+        ) { innerPadding ->
             CompositionLocalProvider(LocalPiGlassSurface provides true) {
-                Column(Modifier.fillMaxWidth()) {
+                // rc01's glass sheet puts the header over the body and hands the caller
+                // the measured header height as this inset. Ignoring it was the whole
+                // "title and content overlap" defect: the first line of every glass
+                // sheet began at y=0, under the drag handle and the title. The window
+                // path has no overlay header, so it passes nothing.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(innerPadding),
+                ) {
                     content()
                 }
             }
@@ -563,6 +577,11 @@ val LocalPiToast = staticCompositionLocalOf<PiToast?> { null }
 @Composable
 fun PiToastProvider(content: @Composable () -> Unit) {
     val toast = remember { PiToast() }
+    // The recording the toast samples. `PiPopupHostProvider` publishes each page's
+    // scene layer here; the toast itself is a sibling of that content, so it can draw
+    // real glass instead of the old opaque `PiGlass.fill()` capsule without becoming
+    // part of the layer it samples.
+    val scene = remember { PiSceneBackdrop() }
     val current by toast.shown.collectAsState()
     val ime = WindowInsets.ime
     val bars = WindowInsets.navigationBars
@@ -583,6 +602,7 @@ fun PiToastProvider(content: @Composable () -> Unit) {
     ) {
         CompositionLocalProvider(
             LocalPiToast provides toast,
+            LocalPiSceneBackdrop provides scene,
             LocalWindowInfo provides window,
             content = content,
         )
@@ -614,8 +634,15 @@ fun PiToastProvider(content: @Composable () -> Unit) {
                     IntOffset(0, -bottom.roundToInt())
                 }
                 .padding(horizontal = 32.dp),
-            enter = fadeIn(tween(140)) + slideInVertically(tween(180)) { it / 2 },
-            exit = fadeOut(tween(140)),
+            enter = fadeIn(tween(100)) +
+                slideInVertically(GlassMotion.springOf(damping = 1f, response = 0.28f)) { it / 2 } +
+                scaleIn(
+                    initialScale = 0.92f,
+                    animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                ),
+            exit = fadeOut(tween(130)) +
+                slideOutVertically(tween(130)) { it / 3 } +
+                scaleOut(targetScale = 0.96f, animationSpec = tween(130)),
             label = "toast",
         ) {
             // The text comes from the last non-null message so the capsule can draw
@@ -624,23 +651,35 @@ fun PiToastProvider(content: @Composable () -> Unit) {
             Box(
                 Modifier
                     .widthIn(max = TOAST_MAX_WIDTH)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(PiGlass.fill())
+                    // Real OS4 glass, cut from the page's scene: the toast is the one
+                    // floating control outside every page, so it reads the layer the
+                    // page published rather than its own body recording. `PiGlass.panel`
+                    // keeps the opaque fallback below API 33.
+                    .piGlass(
+                        shape = RoundedCornerShape(percent = 50),
+                        backdrop = scene.current,
+                    )
                     .padding(horizontal = 18.dp, vertical = 10.dp),
             ) {
-                Text(
-                    text = last,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    // The toast is the app's only transient message, and it is not a
-                    // focusable control: without a polite live region a screen reader
-                    // never hears "Saved" or "Copied" at all.
-                    modifier = Modifier.semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                )
+                Crossfade(
+                    targetState = last,
+                    animationSpec = tween(120),
+                    label = "toastText",
+                ) { shown ->
+                    Text(
+                        text = shown,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        // The toast is the app's only transient message, and it is not
+                        // a focusable control: without a polite live region a screen
+                        // reader never hears "Saved" or "Copied" at all.
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    )
+                }
             }
         }
     }

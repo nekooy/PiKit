@@ -62,10 +62,8 @@ internal object EnglishStrings : Strings {
 
         override val answerStopped = "Generation stopped"
         override val regenerate = "Regenerate"
-        override val editAndResend = "Edit and resend"
-        override val editPromptTitle = "Edit message"
-        override val editPromptField = "Message"
-        override val editPromptSummary = "A new conversation branches before this message; the original is kept."
+        override val editAndResend = "Edit message"
+        override val editingMessage = "Modifying message"
         override val sessions = "Conversations"
         override val newSession = "New conversation"
         override val compacting = "Compacting context…"
@@ -298,6 +296,8 @@ internal object EnglishStrings : Strings {
         override val deleteBodyMany = "These are deleted from disk. This cannot be undone:"
         override fun renameFailed(reason: String) = "Could not rename: $reason"
         override fun deleteFailed(reason: String) = "Could not delete: $reason"
+        override fun deleted(count: Int) =
+            if (count == 1) "Deleted 1 conversation" else "Deleted $count conversations"
         override fun partiallyDeleted(removed: Int, total: Int) =
             "Deleted $removed of $total conversations."
         override val switchWhileWorking =

@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -102,6 +103,7 @@ import pi.kit.mob.ui.kit.PiCorner
 import pi.kit.mob.ui.kit.PiGlass
 import pi.kit.mob.ui.kit.PiCustomDialog
 import pi.kit.mob.ui.kit.PiDialogAnswers
+import pi.kit.mob.ui.kit.PiMenuDivider
 import pi.kit.mob.ui.kit.PiMenuRow
 import pi.kit.mob.ui.kit.PiModeSwitch
 import pi.kit.mob.ui.kit.PiPopupMenu
@@ -121,6 +123,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -488,6 +491,7 @@ fun SessionsScreen(
                 icon = MiuixIcons.Replace,
                 onClick = { takeAction(::switchRowMode) },
             )
+            PiMenuDivider()
             PiMenuRow(
                 title = text.sessions.delete,
                 icon = MiuixIcons.Delete,
@@ -984,6 +988,11 @@ fun SessionsScreen(
                             toasts?.show(
                                 text.sessions.partiallyDeleted(removed, targets.size),
                             )
+                        } else if (removed > 0) {
+                            // The row's exit is the visual answer; the toast is the
+                            // sentence that survives it, especially for a bulk delete
+                            // whose rows were already out of view.
+                            toasts?.show(text.sessions.deleted(removed))
                         }
                     }
                     .onFailure { error ->
@@ -1129,6 +1138,15 @@ private fun ConversationList(
                     onToggleChecked = { onToggle(item.path) },
                     onOpen = { onOpen(item) },
                     onMenu = { bounds -> onMenu(item, bounds) },
+                    // A removed conversation leaves the list with the library's popup
+                    // exit spring instead of vanishing between two frames. Entry and
+                    // placement stay off: a lazy row that replayed an entrance every
+                    // time it scrolled back would flicker the whole drawer.
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        placementSpec = null,
+                        fadeOutSpec = GlassMotion.springOf(damping = 0.95f, response = 0.2f),
+                    ),
                 )
             }
         }
@@ -1152,6 +1170,15 @@ private fun ConversationList(
                     onToggleChecked = { onToggle(item.path) },
                     onOpen = { onOpen(item) },
                     onMenu = { bounds -> onMenu(item, bounds) },
+                    // A removed conversation leaves the list with the library's popup
+                    // exit spring instead of vanishing between two frames. Entry and
+                    // placement stay off: a lazy row that replayed an entrance every
+                    // time it scrolled back would flicker the whole drawer.
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        placementSpec = null,
+                        fadeOutSpec = GlassMotion.springOf(damping = 0.95f, response = 0.2f),
+                    ),
                 )
             }
         }
@@ -1389,6 +1416,7 @@ private fun ConversationRow(
     onToggleChecked: () -> Unit,
     onOpen: () -> Unit,
     onMenu: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     // Locale.getDefault() follows the interface language because the root applies it,
     // so a date under a Chinese interface reads as Chinese.
@@ -1404,7 +1432,7 @@ private fun ConversationRow(
     }
 
     // Let the inset wrapper own the gutter. The inner node reports the visible card.
-    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(modifier)) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -1581,10 +1609,10 @@ private fun ConversationRow(
 private fun SearchingNote(label: String) {
     Row(
         modifier = Modifier
-            .squircleSurface(
-                color = MiuixTheme.colorScheme.secondaryContainer,
-                cornerRadius = 50.dp,
-            )
+            // A capsule is a pure circle at 50%: the squircle shader would draw the
+            // same pixels through an offscreen layer (docs/UI.md, *Shapes*).
+            .clip(RoundedCornerShape(percent = 50))
+            .background(MiuixTheme.colorScheme.secondaryContainer)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

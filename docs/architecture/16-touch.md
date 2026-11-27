@@ -126,7 +126,8 @@ indistinguishable from an oversight:
 - **Scrolling, page swipes, the elastic over-scroll.** Motion is the answer. (Miuix adds
   its own soft one at the ends of a bounce; that is the library's.)
 - **A result the same frame already shows.** Copying — the toast; deleting a
-  conversation — the row leaving. Sending and stopping are the one exception, and it
+  conversation — the row leaving, then the toast that says how many went. Sending and
+  stopping are the one exception, and it
   is `action()`: the transcript is the result but it is not under the finger, where
   the two composer discs are the only controls that can start or cut an answer from a
   place the screen is not already looking. This is the largest group in the app, and

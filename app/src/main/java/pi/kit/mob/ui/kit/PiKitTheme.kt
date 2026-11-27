@@ -9,8 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -514,10 +517,19 @@ object PiGlass {
      * at the small radius, picked for the theme the same way Miuix's own buttons do.
      */
     @Composable
-    fun panel(shape: Shape, alpha: Float = 1f): Modifier {
+    fun panel(
+        shape: Shape,
+        alpha: Float = 1f,
+        /**
+         * The recording to sample. Defaults to the page's own body layer; the toast
+         * passes [PiSceneBackdrop.current] because it floats above the page that owns
+         * the body.
+         */
+        backdrop: LayerBackdrop? = LocalPiBackdrop.current,
+    ): Modifier {
         val dark = MiuixTheme.colorScheme.background.luminance() < DARK_BASE_LUMINANCE
         return Modifier.glassPanel(
-            backdrop = LocalPiBackdrop.current,
+            backdrop = backdrop,
             shape = shape.toGlassShape(),
             alpha = alpha,
             material = material(),
@@ -540,8 +552,12 @@ object PiGlass {
 
 /** The same surface as [PiGlass.panel], in a modifier chain. */
 @Composable
-fun Modifier.piGlass(shape: Shape, alpha: Float = 1f): Modifier =
-    this.then(PiGlass.panel(shape, alpha))
+fun Modifier.piGlass(
+    shape: Shape,
+    alpha: Float = 1f,
+    backdrop: LayerBackdrop? = LocalPiBackdrop.current,
+): Modifier =
+    this.then(PiGlass.panel(shape, alpha, backdrop))
 
 /**
  * The backdrop a page's glass controls sample.
@@ -550,6 +566,38 @@ fun Modifier.piGlass(shape: Shape, alpha: Float = 1f): Modifier =
  * [PiGlass.panel] reads that as "draw the opaque fallback".
  */
 val LocalPiBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+/**
+ * The page's **scene** recording, published upward for the one floating control that
+ * lives above every page: the toast.
+ *
+ * A page's body layer only contains the body; the toast hangs over the composer, so
+ * the ground it must blur includes the chrome as well. `PiPopupHostProvider` already
+ * records that whole scene for menus — this object is a relay, not a second layer.
+ * Pages attach and detach their recording as they enter and leave; the last attached
+ * layer wins, and removing it falls back to the page or drawer underneath.
+ */
+@Stable
+class PiSceneBackdrop {
+    private val layers = mutableListOf<LayerBackdrop>()
+
+    var current: LayerBackdrop? by mutableStateOf(null)
+        private set
+
+    internal fun attach(layer: LayerBackdrop) {
+        layers.remove(layer)
+        layers.add(layer)
+        current = layer
+    }
+
+    internal fun detach(layer: LayerBackdrop) {
+        layers.remove(layer)
+        current = layers.lastOrNull()
+    }
+}
+
+/** The scene layer a toast samples, provided once at the root. */
+val LocalPiSceneBackdrop = staticCompositionLocalOf<PiSceneBackdrop?> { null }
 
 /**
  * Whether this composition draws on a glass panel rather than on a page card.

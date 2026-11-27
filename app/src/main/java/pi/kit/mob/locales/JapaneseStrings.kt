@@ -63,10 +63,8 @@ internal object JapaneseStrings : Strings {
 
         override val answerStopped = "生成を停止しました"
         override val regenerate = "再生成"
-        override val editAndResend = "編集して再送信"
-        override val editPromptTitle = "メッセージを編集"
-        override val editPromptField = "メッセージ内容"
-        override val editPromptSummary = "このメッセージの前で新しい会話に分岐します。元の会話は残ります。"
+        override val editAndResend = "メッセージを編集"
+        override val editingMessage = "メッセージを編集中"
         override val sessions = "会話履歴"
         override val newSession = "新しい会話"
         override val compacting = "コンテキストを圧縮中…"
@@ -295,6 +293,7 @@ internal object JapaneseStrings : Strings {
         override val deleteBodyMany = "以下をディスクから削除します。元に戻せません："
         override fun renameFailed(reason: String) = "名前を変更できませんでした：$reason"
         override fun deleteFailed(reason: String) = "削除できませんでした：$reason"
+        override fun deleted(count: Int) = "$count 件の会話を削除しました"
         override fun partiallyDeleted(removed: Int, total: Int) = "$total 件中 $removed 件を削除しました。"
         override val switchWhileWorking =
             "この会話ではエージェントがまだ応答中なので、まだ削除できません。開いている会話を" +

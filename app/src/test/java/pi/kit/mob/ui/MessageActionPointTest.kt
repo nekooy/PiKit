@@ -16,8 +16,8 @@ class MessageActionPointTest {
         val answer = ChatItem.Assistant("answer-2", "Second answer")
         val items = listOf(first, earlier, second, hidden, notice, answer)
 
-        assertEquals(MessageActionPoint(answer, 5, second, 2), messageActionPoint(items, answer.key))
-        assertEquals(MessageActionPoint(first, 1, first, 0), messageActionPoint(items, first.key))
+        assertEquals(MessageActionPoint(answer, second, 1), messageActionPoint(items, answer.key))
+        assertEquals(MessageActionPoint(first, first, 0), messageActionPoint(items, first.key))
         assertNull(messageActionPoint(items, notice.key))
         assertNull(messageActionPoint(items, "recycled"))
     }

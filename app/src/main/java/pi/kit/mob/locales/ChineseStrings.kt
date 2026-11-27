@@ -70,10 +70,8 @@ internal object ChineseStrings : Strings {
 
         override val answerStopped = "已停止生成"
         override val regenerate = "重新生成"
-        override val editAndResend = "编辑并重发"
-        override val editPromptTitle = "编辑消息"
-        override val editPromptField = "消息内容"
-        override val editPromptSummary = "将从此消息之前分出一条新对话，原对话保留。"
+        override val editAndResend = "修改消息"
+        override val editingMessage = "正在修改消息"
         override val sessions = "历史对话"
         override val newSession = "新对话"
         override val compacting = "正在压缩上下文…"
@@ -295,6 +293,7 @@ internal object ChineseStrings : Strings {
         override val deleteBodyMany = "以下对话将从磁盘删除，且无法撤销："
         override fun renameFailed(reason: String) = "重命名失败：$reason"
         override fun deleteFailed(reason: String) = "删除失败：$reason"
+        override fun deleted(count: Int) = "已删除 $count 个对话"
         override fun partiallyDeleted(removed: Int, total: Int) = "已删除 $removed / $total 个对话。"
         override val switchWhileWorking =
             "Agent 正在这个对话里输出，现在还不能删除它：删掉当前对话后要立刻新建一个会话，" +

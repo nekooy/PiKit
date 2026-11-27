@@ -11,6 +11,14 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.activity.compose.BackHandler
@@ -64,7 +72,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -94,6 +101,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -112,6 +120,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -141,6 +150,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -213,8 +223,6 @@ import pi.kit.mob.ui.kit.LocalPiHaptics
 import pi.kit.mob.ui.kit.LocalPiToast
 import pi.kit.mob.ui.kit.PiAvatar
 import pi.kit.mob.ui.kit.PiConfirm
-import pi.kit.mob.ui.kit.PiCustomDialog
-import pi.kit.mob.ui.kit.PiDialogAnswers
 import pi.kit.mob.ui.kit.PiCorner
 import pi.kit.mob.ui.kit.PiMenuRow
 import pi.kit.mob.ui.kit.PiMenuAnchor
@@ -238,6 +246,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
@@ -504,6 +513,14 @@ internal fun ChatScreen(
     // is opened from a message in the transcript, and it must be able to outlive a
     // scroll of the row that raised it.
     var openSheet by remember { mutableStateOf<ComposerSheet?>(null) }
+    // "Modify message" is not a dialog: the prompt is put back into the composer, where
+    // the reader last had it, and the next send branches the conversation before that
+    // prompt. The target is held together with its ordinal among the conversation's user
+    // messages — the only stable way to find its record in pi's append-only session file.
+    var editingPrompt by remember { mutableStateOf<EditTarget?>(null) }
+    var editBackup by remember { mutableStateOf<Pair<String, List<PendingImage>>?>(null) }
+    val composerFocus = remember { FocusRequester() }
+    var composerFocusTick by remember { mutableIntStateOf(0) }
     var promptExtras by remember { mutableStateOf<PromptExtras?>(null) }
     // The picture a tap in the transcript opened, and the row it came from. A value
     // rather than a file, because the row that raised it can be recycled by the list
@@ -520,6 +537,37 @@ internal fun ChatScreen(
 
     fun closeSheet() {
         openSheet = null
+    }
+
+    /**
+     * Puts a prompt back into the composer, before it was sent.
+     *
+     * This is the whole of "modify message": no dialog, no copy of the words in a second
+     * field. The text returns to the input, the pictures and documents return to the
+     * attachment row in the order they were sent, and the next send forks the
+     * conversation before this prompt and sends the edited message there. A draft that
+     * was already in the composer is kept aside and comes back if the reader cancels.
+     */
+    fun beginEdit(target: EditTarget) {
+        if (composer.input.isNotBlank() || composer.attachments.isNotEmpty()) {
+            editBackup = composer.input to composer.attachments
+        } else {
+            editBackup = null
+        }
+        composer.input = parsePromptExtras(target.prompt.text).displayText
+        composer.attachments = restoredAttachments(context, target.prompt)
+        composer.notice = null
+        editingPrompt = target
+        composerFocusTick += 1
+    }
+
+    fun cancelEdit() {
+        editingPrompt = null
+        editBackup?.let { (draft, attachments) ->
+            composer.input = draft
+            composer.attachments = attachments
+        }
+        editBackup = null
     }
 
     // A conversation read from disk names its pictures by key, and the files behind those
@@ -959,6 +1007,36 @@ internal fun ChatScreen(
             }
         }
 
+        // The card's shadow, in a sibling that carries the card's own transform. A
+        // `graphicsLayer` shadow on the card itself would be clipped by the layer that
+        // clips the card to its rounded silhouette; this node is not clipped, so the
+        // shadow can sit outside the card's edge. The offset is zero on both axes on
+        // purpose: the light has no direction here, so the halo above and below the
+        // card is the same depth. It appears with the drawer's progress and never at
+        // rest, where the page is the window and has no edge to lift from.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val progress = drawer.progress
+                    translationX = drawer.offset
+                    val scale = 1f - CHAT_SHRINK * progress
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    alpha = progress
+                }
+                .dropShadow(
+                    shape = GlassShape(PAGE_CARD_CORNER),
+                    shadow = Shadow(
+                        radius = 24.dp,
+                        color = Color.Black,
+                        alpha = 0.18f,
+                        offset = DpOffset.Zero,
+                    ),
+                ),
+        )
+
         // The card, over the panel.
         Box(
             Modifier
@@ -992,6 +1070,7 @@ internal fun ChatScreen(
         ) {
             ChatPage(
                 session = session,
+                rootScope = rootScope,
                 agent = agent,
                 state = state,
                 text = text,
@@ -1014,6 +1093,11 @@ internal fun ChatScreen(
                 onRemoveImage = { id ->
                     composer.attachments = composer.attachments.filterNot { it.id == id }
                 },
+                editing = editingPrompt != null,
+                onCancelEdit = ::cancelEdit,
+                composerFocus = composerFocus,
+                composerFocusTick = composerFocusTick,
+                onBeginEdit = ::beginEdit,
                 notice = composer.notice,
                 onDismissNotice = { composer.notice = null },
                 openSheet = openSheet,
@@ -1039,8 +1123,11 @@ internal fun ChatScreen(
                 onSend = {
                     val prompt = composer.input
                     val images = composer.attachments
+                    val edit = editingPrompt
                     composer.input = ""
                     composer.attachments = emptyList()
+                    editingPrompt = null
+                    editBackup = null
                     // Sending is the end of the sentence, so the keyboard goes with it.
                     // The field kept the focus after a send — the text was cleared but
                     // the IME stayed up over a transcript the reader had just asked to
@@ -1052,56 +1139,38 @@ internal fun ChatScreen(
                     // The reader's own action overrides whatever the scroll was
                     // doing: a prompt is the one thing that always wants the tail.
                     follow.enable()
-                    if (prompt.startsWith("!") && images.isEmpty()) {
+                    if (prompt.startsWith("!") && images.isEmpty() && edit == null) {
                         // Escape hatch: run a shell command without the model, the
                         // same convention pi's own editor uses.
                         session.runBash(prompt.removePrefix("!").trim())
                     } else {
                         scope.launch {
-                            // Two channels: images go in as bytes, a file attachment
-                            // goes in as the path its copy already has under the
-                            // cache dir. The path is prepended to the prompt rather
-                            // than sent as an attachment — pi's wire format has
-                            // images only — and is worded so the model treats it as
-                            // something to open, not as prose about a file. Front of
-                            // the prompt rather than the tail: the model reads the
-                            // paths before the question that needs them, and the
-                            // bubble's extras chip is where the reader sees them.
-                            val (pathed, pictured) = images.partition { it.workspacePath != null }
-                            val pathNote = if (pathed.isEmpty()) {
-                                prompt
+                            val (promptWithNotes, payload) = buildPromptPayload(
+                                context = context,
+                                text = text,
+                                prompt = prompt,
+                                images = images,
+                            )
+                            if (edit != null) {
+                                // The branch is opened by the root scope, not this
+                                // page's: opening a conversation replaces this page and
+                                // cancels a page-owned coroutine before the prompt can
+                                // be sent, which is why an edited message used to
+                                // produce a branch with no trace of the previous answer.
+                                forkAndSend(
+                                    appContext = context,
+                                    scope = rootScope,
+                                    session = session,
+                                    workspace = currentWorkspace,
+                                    point = ForkPoint.BeforePrompt(edit.promptOrdinal),
+                                    text = promptWithNotes,
+                                    images = payload,
+                                    toasts = toasts,
+                                    failed = text.chat.forkFailed,
+                                )
                             } else {
-                                buildString {
-                                    append(text.chat.addressHeader)
-                                    pathed.forEach { append('\n').append(it.workspacePath) }
-                                    if (prompt.isNotBlank()) {
-                                        append("\n\n")
-                                        append(prompt)
-                                    }
-                                }
+                                session.sendPrompt(promptWithNotes, payload)
                             }
-                            val payload = withContext(Dispatchers.IO) {
-                                pictured.mapNotNull { encodeImage(context, it) }
-                                    // The one moment the bytes are certain: the row pi
-                                    // echoes back is drawn from this copy, and the copy
-                                    // is named by the hash of the same base64 that is
-                                    // about to be sent (`ChatPictures.kt`).
-                                    .onEach { ChatPictureCache.store(context.filesDir, it.attachment) }
-                            }
-                            // A picture this app had to fit is a smaller raster than the
-                            // file the reader picked, so the model is told the ratio in the
-                            // wording pi uses — the note the machinery chip already knows
-                            // how to read. An untouched picture needs none: what it sees is
-                            // the original pixels.
-                            val notes = payload.mapNotNull { dimensionNote(it.prepared) }
-                            val promptWithNotes = buildString {
-                                append(pathNote)
-                                if (notes.isNotEmpty()) {
-                                    append("\n\n")
-                                    append(notes.joinToString("\n"))
-                                }
-                            }
-                            session.sendPrompt(promptWithNotes, payload.map { it.attachment })
                         }
                     }
                 },
@@ -1359,14 +1428,28 @@ private fun ChatHeader(
             )
         }
         Spacer(Modifier.width(14.dp))
-        Text(
-            text = title,
-            style = MiuixTheme.textStyles.title3,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        // The mode name is a floating object like the two ends of the row, not loose
+        // type over the transcript. It had no surface of its own, so a row scrolled
+        // under it read through the letters — the "header title and content overlap"
+        // defect. The capsule is the same height as the leading disc and the trailing
+        // pill, and the same `PiGlass.material()`; the title is still a label, not a
+        // control, so the capsule takes no touch.
+        Box(
+            modifier = Modifier
+                .height(HEADER_MARK_SIZE)
+                .piGlass(RoundedCornerShape(percent = 50))
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.title3,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.weight(1f))
         val trailingShape = RoundedCornerShape(percent = 50)
         val trailingGlass = PiGlass.panel(trailingShape)
@@ -1509,6 +1592,8 @@ private const val EXIT_ARM_MILLIS = 2000L
 @Composable
 private fun ChatPage(
     session: PiAgentSession,
+    /** The root's scope: a branch must outlive the page that asks for it. */
+    rootScope: CoroutineScope,
     agent: AgentStatus,
     state: ConversationState,
     text: Strings,
@@ -1524,6 +1609,13 @@ private fun ChatPage(
     onInputChange: (String) -> Unit,
     attachments: List<PendingImage>,
     onRemoveImage: (String) -> Unit,
+    /** Whether a prompt has been put back into the composer for editing. */
+    editing: Boolean,
+    onCancelEdit: () -> Unit,
+    composerFocus: FocusRequester,
+    composerFocusTick: Int,
+    /** Puts a prompt back into the composer; the ordinal locates its record for the fork. */
+    onBeginEdit: (EditTarget) -> Unit,
     notice: String?,
     onDismissNotice: () -> Unit,
     /** Which composer menu or sheet is open, or null. Read by the chip that owns it. */
@@ -1722,7 +1814,6 @@ private fun ChatPage(
     val topInset = WindowInsets.systemBars.asPaddingValues().calculateTopPadding()
     val headerSpace = topInset + HEADER_CLEARANCE
     var menuFor by remember { mutableStateOf<MessageActionPoint?>(null) }
-    var editingPrompt by remember { mutableStateOf<EditPrompt?>(null) }
     val menuAnchor = rememberPiMenuAnchor()
     // The message whose Markdown source is open in the reader sheet.
     var sourceFor by remember { mutableStateOf<ChatItem?>(null) }
@@ -1953,6 +2044,11 @@ private fun ChatPage(
                                         }
                                         val latestTargetKey = rememberUpdatedState(targetKey)
                                         var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                                        // The menu's first row sat directly under the finger
+                                        // that opened it; a thumb's contact patch covered the
+                                        // title for the whole opening. Move the anchor a little
+                                        // below the press, still at the message.
+                                        val menuPressOffset = with(LocalDensity.current) { 16.dp.toPx() }
                                         val openMenu: (Offset?) -> Boolean = open@{ press ->
                                             val coords = cardCoords?.takeIf { it.isAttached } ?: return@open false
                                             val action = messageActionPoint(messageItems.value, latestTargetKey.value)
@@ -1960,7 +2056,8 @@ private fun ChatPage(
                                             val origin = press ?: Offset(coords.size.width / 2f, coords.size.height / 2f)
                                             val at = coords.localToWindow(origin)
                                             if (!at.x.isFinite() || !at.y.isFinite()) return@open false
-                                            menuAnchor.bounds = Rect(at, at)
+                                            val anchorAt = Offset(at.x, at.y + menuPressOffset)
+                                            menuAnchor.bounds = Rect(anchorAt, anchorAt)
                                             haptics.hold()
                                             menuFor = action
                                             true
@@ -2039,7 +2136,21 @@ private fun ChatPage(
                 // scrollable position from the long one before it, and the control was
                 // both visible and pointed at a list that was not composed. Nothing is
                 // scrollable about nothing, so there is nothing for the control to be.
-                if (cards.isNotEmpty() && listState.canScrollForward) {
+                AnimatedVisibility(
+                    visible = cards.isNotEmpty() && listState.canScrollForward,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                    enter = fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)) +
+                        scaleIn(
+                            initialScale = 0.8f,
+                            animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                        ),
+                    exit = fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)) +
+                        scaleOut(
+                            targetScale = 0.88f,
+                            animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f),
+                        ),
+                    label = "jumpToLatest",
+                ) {
                     GlassIconButton(
                         onClick = {
                             // The flag is raised *before* the follow flips, so the
@@ -2064,7 +2175,6 @@ private fun ChatPage(
                         // bar button: the bar's 64-unit shadow would halo it.
                         shadow = PiGlass.floatingShadow,
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
                             // Clear of the transcript's own gutter, and of the scrollbar
                             // the platform draws in the last few dp of the window: the
                             // button is drawn over the list, so it has to sit inside the
@@ -2192,30 +2302,48 @@ private fun ChatPage(
                     .bandBottom(imeInsets, barInsets, liftByIme = !historyOpen),
             ) {
             val failure = (agent as? AgentStatus.Failed)?.message
-            if (failure != null) {
-                ChatNotice(
-                    text = noticeLines(failure),
-                    tone = ChatTone.Danger,
-                    icon = MiuixIcons.Info,
-                    action = {
-                        TextButton(
-                            text = text.common.retry,
-                            onClick = { session.restartAgent() },
-                            // A notice is a strip, not a form: the button sits inside
-                            // it at the strip's own scale rather than at a button's
-                            // 40dp minimum, which would make the notice as tall as the
-                            // field under it. The corner is the kit's, so the 28dp
-                            // control still belongs to the same shape family as the
-                            // 40dp buttons around it.
-                            cornerRadius = PiCorner.radius,
-                            minHeight = 28.dp,
-                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            textStyle = MiuixTheme.textStyles.footnote1,
-                        )
-                    },
-                )
-            } else {
-                state.lastError?.let { error ->
+            val lastError = if (failure == null) state.lastError else null
+            AnimatedVisibility(
+                visible = failure != null,
+                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
+                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
+                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.2f)) +
+                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)),
+                label = "agentFailureNotice",
+            ) {
+                failure?.let { reason ->
+                    ChatNotice(
+                        text = noticeLines(reason),
+                        tone = ChatTone.Danger,
+                        icon = MiuixIcons.Info,
+                        action = {
+                            TextButton(
+                                text = text.common.retry,
+                                onClick = { session.restartAgent() },
+                                // A notice is a strip, not a form: the button sits inside
+                                // it at the strip's own scale rather than at a button's
+                                // 40dp minimum, which would make the notice as tall as the
+                                // field under it. The corner is the kit's, so the 28dp
+                                // control still belongs to the same shape family as the
+                                // 40dp buttons around it.
+                                cornerRadius = PiCorner.radius,
+                                minHeight = 28.dp,
+                                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                textStyle = MiuixTheme.textStyles.footnote1,
+                            )
+                        },
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = lastError != null,
+                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
+                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
+                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.2f)) +
+                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)),
+                label = "lastErrorNotice",
+            ) {
+                lastError?.let { error ->
                     ChatNotice(
                         text = noticeLines(error),
                         tone = ChatTone.Danger,
@@ -2229,17 +2357,26 @@ private fun ChatPage(
                 }
             }
 
-            notice?.let { message ->
-                // The composer's own warnings — an image a text-only model will drop, a
-                // pick over the cap — are not failures: the accent tone rather than the
-                // error one, which is what stops a warning and a failure from training
-                // the eye the same way.
-                ChatNotice(
-                    text = message,
-                    tone = ChatTone.Accent,
-                    icon = MiuixIcons.Info,
-                    onClick = onDismissNotice,
-                )
+            AnimatedVisibility(
+                visible = notice != null,
+                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
+                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
+                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.2f)) +
+                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)),
+                label = "composerNotice",
+            ) {
+                notice?.let { message ->
+                    // The composer's own warnings — an image a text-only model will drop, a
+                    // pick over the cap — are not failures: the accent tone rather than the
+                    // error one, which is what stops a warning and a failure from training
+                    // the eye the same way.
+                    ChatNotice(
+                        text = message,
+                        tone = ChatTone.Accent,
+                        icon = MiuixIcons.Info,
+                        onClick = onDismissNotice,
+                    )
+                }
             }
 
             Composer(
@@ -2257,6 +2394,10 @@ private fun ChatPage(
                 onValueChange = onInputChange,
                 attachments = attachments,
                 onRemoveImage = onRemoveImage,
+                editing = editing,
+                onCancelEdit = onCancelEdit,
+                focusRequester = composerFocus,
+                focusTick = composerFocusTick,
                 onOpenPictures = onOpenPictures,
                 isStreaming = state.isStreaming,
                 // Two flags, because they answer two different questions. The actions
@@ -2304,12 +2445,14 @@ private fun ChatPage(
         // dissolves into the page instead of colliding with a capsule.
         // The fade belongs to the **status bar's bottom edge**, not to the button row's.
         //
-        // Its solid part is exactly the status bar's height and the ramp starts there, so
-        // a row begins to dissolve the moment it leaves the clock's line rather than
-        // staying at full contrast all the way down to the capsules. That is where the
-        // reference drawing's own fade begins.
-        val fadeHeight = topInset + FADE_TAIL
-        val fadeSolid = if (fadeHeight > 0.dp) topInset / fadeHeight else 0f
+        // Its solid part covers the whole header band rather than only the status bar.
+        // The title is a glass capsule now, but a row at full contrast directly under
+        // it still read as content colliding with the header. The solid part reaches
+        // the same `headerSpace` the list uses for its top clearance, and the ramp
+        // starts below the last capsule.
+        val fadeSolidHeight = topInset + HEADER_CLEARANCE
+        val fadeHeight = fadeSolidHeight + FADE_TAIL
+        val fadeSolid = if (fadeHeight > 0.dp) fadeSolidHeight / fadeHeight else 0f
         val ramp = 1f - fadeSolid
         Box(
             Modifier
@@ -2350,34 +2493,33 @@ private fun ChatPage(
             ) {
                 messageMenuItems(
                     target = menuSubject.target,
-                    counted = menuSubject.throughTarget,
                     prompt = menuSubject.prompt,
-                    forkCount = menuSubject.beforePrompt,
+                    promptOrdinal = menuSubject.promptOrdinal,
                     streaming = state.isStreaming,
                     text = text,
                     session = session,
                     workspace = currentWorkspace,
                     clipboard = messageClipboard,
-                    scope = messageScope,
+                    scope = rootScope,
                     toasts = messageToasts,
                     onDismiss = { menuFor = null },
                     onSelectSource = { sourceFor = it },
-                    onEdit = { prompt, count ->
+                    onEdit = { prompt, ordinal ->
                         menuFor = null
-                        editingPrompt = EditPrompt(prompt, count)
+                        onBeginEdit(EditTarget(prompt, ordinal))
                     },
-                    onRegenerate = { prompt, count ->
+                    onRegenerate = { prompt, ordinal ->
                         menuFor = null
                         forkAndSend(
-                            appContext,
-                            messageScope,
-                            session,
-                            currentWorkspace,
-                            count,
-                            prompt.text,
-                            prompt.imageKeys,
-                            messageToasts,
-                            text.chat.forkFailed,
+                            appContext = appContext,
+                            scope = rootScope,
+                            session = session,
+                            workspace = currentWorkspace,
+                            point = ForkPoint.BeforePrompt(ordinal),
+                            text = prompt.text,
+                            imageKeys = prompt.imageKeys,
+                            toasts = messageToasts,
+                            failed = text.chat.forkFailed,
                         )
                     },
                 ).forEach { action ->
@@ -2389,50 +2531,6 @@ private fun ChatPage(
                 }
             }
         }
-        }
-
-        // The edit dialog: the prompt's own words, and what a branch costs. The
-        // subject is held through the exit for the same reason every window keeps its
-        // last value (docs/UI.md) — the field must not blank while the panel leaves.
-        val editSubject = rememberLastPresent(editingPrompt)
-        if (editSubject != null) {
-            EditPromptDialog(
-                show = editingPrompt != null,
-                text = text,
-                initial = parsePromptExtras(editSubject.prompt.text).displayText,
-                hasImages = editSubject.prompt.imageKeys.isNotEmpty(),
-                onDismiss = { editingPrompt = null },
-                onConfirm = { edited ->
-                    val request = editSubject
-                    editingPrompt = null
-                    val extras = parsePromptExtras(request.prompt.text)
-                    val body = edited.trim()
-                    // The file paths are machinery the prompt already carried. They
-                    // are kept — the copies still exist in `files/attachments` — and
-                    // re-stated in the app's own header so the model still receives
-                    // what the edited sentence is about.
-                    val withPaths = if (extras.filePaths.isEmpty()) {
-                        body
-                    } else {
-                        buildString {
-                            append(text.chat.addressHeader)
-                            extras.filePaths.forEach { append('\n').append(it) }
-                            if (body.isNotBlank()) append("\n\n").append(body)
-                        }
-                    }
-                    forkAndSend(
-                        appContext,
-                        messageScope,
-                        session,
-                        currentWorkspace,
-                        request.forkCount,
-                        withPaths,
-                        request.prompt.imageKeys,
-                        messageToasts,
-                        text.chat.forkFailed,
-                    )
-                },
-            )
         }
 
         // The Markdown source of the message, in a sheet of its own: what the reader asked
@@ -2547,6 +2645,68 @@ private fun ChatNotice(
             if (action != null) {
                 Spacer(Modifier.width(8.dp))
                 action()
+            }
+        }
+    }
+}
+
+/**
+ * The composer's "modifying a message" strip.
+ *
+ * A prompt being modified is a mode of the field, so the field says so where the
+ * reader is looking. The strip is one row of the composer's own furniture: the
+ * inset wash the page uses for quoted material, the edit mark, and one cancel
+ * answer. It is not a notice and it is not a toast — it stays while the mode does.
+ */
+@Composable
+private fun EditingStrip(
+    visible: Boolean,
+    label: String,
+    cancel: String,
+    onCancel: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
+            fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.24f)),
+        exit = shrinkVertically(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)) +
+            fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
+        label = "editingStrip",
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                color = PiTone.inset(),
+                shape = RoundedCornerShape(percent = 50),
+                contentColor = MiuixTheme.colorScheme.onSurface,
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = MiuixIcons.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = label,
+                        modifier = Modifier.padding(start = 6.dp),
+                        style = MiuixTheme.textStyles.footnote1,
+                    )
+                    TextButton(
+                        text = cancel,
+                        onClick = onCancel,
+                        cornerRadius = PiCorner.radius,
+                        minHeight = 28.dp,
+                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        textStyle = MiuixTheme.textStyles.footnote1,
+                    )
+                }
             }
         }
     }
@@ -3529,23 +3689,22 @@ private const val CHAT_SHRINK = 0.05f
 /**
  * The radius the conversation is cut with while it is a card over the drawer.
  *
- * 32dp, up from the 24dp the card was drawn at first. 24dp is the *menu* panel's figure
- * (`PiCorner.popup`), and a surface the size of the window cut with a panel's corner reads
- * as a small object's radius carried over: the card's trailing pair of corners is the whole
- * of the "this is a card" signal while the drawer is out, so it is cut to the page rather
- * than to a card in a list.
+ * 40dp, up from the 24dp the card was drawn at first (then 32dp once the card had settled).
+ * 24dp is the *menu* panel's figure (`PiCorner.popup`), and a surface the size of the window
+ * cut with a panel's corner reads as a small object's radius carried over: the card's
+ * trailing pair of corners is the whole of the "this is a card" signal while the drawer is
+ * out, so it is cut to the page rather than to a card in a list.
  *
  * One step above [PiCorner.popup] rather than beside it, because this is the only surface
- * in the app as large as the window and a corner has to scale with what it cuts. 32dp is
- * also the figure at which the card's curve stays concentric with the chrome it cuts past:
- * the composer's field frame keeps the band's 12dp gutter and [BAND_AIR] above the card's
- * bottom, so its own [PiCorner.radius] corner arc is centred 12 + 20 = 32dp from the card's
- * corner — the same centre a 32dp card corner has — and the two arcs run a constant 12dp
- * apart. A larger figure pulls them together: at 40dp the centres separate and the closest
- * points are about 9dp apart, which is the card's corner starting to reach the control. The
- * layer's [CHAT_SHRINK] scale draws the curve at 30.4dp on screen.
+ * in the app as large as the window and a corner has to scale with what it cuts. 40dp is
+ * the figure the drawer settled on; the cost is that the composer's field frame, whose
+ * [PiCorner.radius] arc is centred 12 + 20 = 32dp from the card's corner, is no longer
+ * exactly concentric — the closest points come to about 9dp. That is the card's corner
+ * beginning to reach the control, accepted because the window-scale silhouette is the
+ * stronger read while the drawer is out. The layer's [CHAT_SHRINK] scale draws the curve
+ * at 38dp on screen.
  */
-private val PAGE_CARD_CORNER = 32.dp
+private val PAGE_CARD_CORNER = 40.dp
 
 /**
  * The composer band's bottom inset. The surface that fills it is the band's own
@@ -3977,56 +4136,92 @@ private fun itemSource(item: ChatItem): String = when (item) {
 
 internal data class MessageActionPoint(
     val target: ChatItem,
-    val throughTarget: Int,
+    /** The prompt this message belongs to, or the target itself when it is a prompt. */
     val prompt: ChatItem.User?,
-    val beforePrompt: Int,
+    /**
+     * The prompt's zero-based index among the conversation's user messages.
+     *
+     * pi's session file is append-only and a prompt is one `"role":"user"` record, so
+     * this ordinal — not the count of app rows — is what locates the fork point. The
+     * old count skipped `ChatItem.Tool` rows and every assistant record that carried
+     * only a tool call, which cut branches before earlier answers and made the
+     * previous reply disappear.
+     */
+    val promptOrdinal: Int,
 )
 
 /** Resolve against the unfolded message order, not the mixed list of cards, bands and steps. */
 internal fun messageActionPoint(items: List<ChatItem>, key: String?): MessageActionPoint? {
     if (key == null) return null
-    var count = 0
     var prompt: ChatItem.User? = null
-    var beforePrompt = 0
+    var promptOrdinal = -1
+    var userSeen = 0
     for (item in items) {
         when (item) {
             is ChatItem.User -> {
                 prompt = item
-                beforePrompt = count
+                promptOrdinal = userSeen
+                userSeen++
             }
             is ChatItem.Assistant -> Unit
             else -> continue
         }
-        count++
-        if (item.key == key) return MessageActionPoint(item, count, prompt, beforePrompt)
+        if (item.key == key) return MessageActionPoint(item, prompt, promptOrdinal)
     }
     return null
 }
 
-/** The subject of the edit dialog: which prompt, and where its branch starts. */
-private data class EditPrompt(val prompt: ChatItem.User, val forkCount: Int)
+/** A prompt put back into the composer, with the record index its fork starts at. */
+private data class EditTarget(val prompt: ChatItem.User, val promptOrdinal: Int)
+
+/** Where a branch is cut in pi's append-only session file. */
+private sealed interface ForkPoint {
+    /** Copy everything before the [ordinal]th user prompt, then send the edited prompt. */
+    data class BeforePrompt(val ordinal: Int) : ForkPoint
+
+    /** Copy the whole turn opened by the [ordinal]th user prompt. */
+    data class ThroughPrompt(val ordinal: Int) : ForkPoint
+}
 
 /**
- * Copies the conversation up to [count] and sends [text] into the copy.
+ * Copies the conversation at [point] and sends [text] into the copy.
  *
- * pi's sessions are append-only, so "regenerate" and "edit" cannot replace a
- * message in place: the branch is a new file whose history ends before the prompt,
- * and the prompt is sent again. The original conversation is untouched, which is
- * what makes the action safe to try — the old answer is still in the drawer.
+ * pi's sessions are append-only, so "regenerate", "modify" and "branch" cannot
+ * replace a message in place: the branch is a new file whose history ends at the
+ * point, and the prompt is sent again. The original conversation is untouched, which
+ * is what makes the action safe to try — the old answer is still in the drawer.
+ *
+ * Everything that reads disk happens before the branch is activated, because opening a
+ * conversation replaces the page that
+ * started this coroutine, and a page-owned coroutine used to be cancelled between
+ * the switch and `sendPrompt`, leaving a branch with the old answer but no new
+ * prompt. The caller passes the root scope for the same reason.
  */
 private fun forkAndSend(
     appContext: Context,
     scope: CoroutineScope,
     session: pi.kit.mob.pi.PiAgentSession,
     workspace: String,
-    count: Int,
+    point: ForkPoint,
     text: String,
-    imageKeys: List<String>,
+    imageKeys: List<String> = emptyList(),
+    images: List<ImageAttachment> = emptyList(),
     toasts: PiToast?,
     failed: String,
 ) {
     scope.launch {
-        val path = withContext(Dispatchers.IO) { session.forkAt(count) }
+        // Resolve everything that reads disk before the active conversation moves.
+        val payload = if (images.isNotEmpty() || imageKeys.isEmpty()) {
+            images
+        } else {
+            withContext(Dispatchers.IO) { cachedImages(appContext, imageKeys) }
+        }
+        val path = withContext(Dispatchers.IO) {
+            when (point) {
+                is ForkPoint.BeforePrompt -> session.forkBeforePrompt(point.ordinal)
+                is ForkPoint.ThroughPrompt -> session.forkThroughPrompt(point.ordinal)
+            }
+        }
         if (path == null) {
             toasts?.show(failed)
             return@launch
@@ -4036,8 +4231,28 @@ private fun forkAndSend(
             toasts?.show(failed)
             return@launch
         }
-        val images = withContext(Dispatchers.IO) { cachedImages(appContext, imageKeys) }
-        opened.sendPrompt(text, images)
+        opened.sendPrompt(text, payload)
+    }
+}
+
+/** Opens a branch without sending into it; used by "branch from this reply". */
+private fun forkAndOpen(
+    scope: CoroutineScope,
+    session: pi.kit.mob.pi.PiAgentSession,
+    workspace: String,
+    point: ForkPoint,
+    toasts: PiToast?,
+    failed: String,
+) {
+    scope.launch {
+        val path = withContext(Dispatchers.IO) {
+            when (point) {
+                is ForkPoint.BeforePrompt -> session.forkBeforePrompt(point.ordinal)
+                is ForkPoint.ThroughPrompt -> session.forkThroughPrompt(point.ordinal)
+            }
+        }
+        val opened = path?.let { session.host.openConversation(it, workspace) }
+        if (opened == null) toasts?.show(failed)
     }
 }
 
@@ -4067,77 +4282,101 @@ private fun cachedImages(context: Context, keys: List<String>): List<ImageAttach
     }
 
 /**
- * The prompt, in a field, with the branch it will start stated underneath.
+ * Builds the prompt string and the wire attachments for one send.
  *
- * The field is the message's own words — the machinery chip's paths and image
- * notes are not prose — and the pictures travel with it separately. Confirm sends
- * into a fork; the original conversation is never modified.
+ * Shared by the composer's normal send and by "modify message": both must prepend a
+ * file's path in the app's own header wording and both must append the dimension note
+ * of a picture the app had to fit. The body is the same code so the two paths cannot
+ * drift into different prompts.
  */
-@Composable
-private fun EditPromptDialog(
-    show: Boolean,
+private suspend fun buildPromptPayload(
+    context: Context,
     text: Strings,
-    initial: String,
-    hasImages: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    val value = remember { TextFieldState(initial) }
-    val typed = value.text.toString()
-    val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(show) {
-        if (show) {
-            value.setTextAndPlaceCursorAtEnd(initial)
-            withFrameNanos { }
-            withFrameNanos { }
-            focus.requestFocus()
-            keyboard?.show()
+    prompt: String,
+    images: List<PendingImage>,
+): Pair<String, List<ImageAttachment>> {
+    // Two channels: images go in as bytes, a file attachment goes in as the path its
+    // copy already has under the attachment dir. The path is prepended to the prompt
+    // rather than sent as an attachment — pi's wire format has images only — and is
+    // worded so the model treats it as something to open, not as prose about a file.
+    val (pathed, pictured) = images.partition { it.workspacePath != null }
+    val pathNote = if (pathed.isEmpty()) {
+        prompt
+    } else {
+        buildString {
+            append(text.chat.addressHeader)
+            pathed.forEach { append('\n').append(it.workspacePath) }
+            if (prompt.isNotBlank()) {
+                append("\n\n")
+                append(prompt)
+            }
         }
     }
-    PiCustomDialog(
-        show = show,
-        title = text.chat.editPromptTitle,
-        summary = text.chat.editPromptSummary,
-        onDismissRequest = onDismiss,
-    ) {
-        GlassTextField(
-            state = value,
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(focus)
-                .piFieldHeightForPlaceholder(),
-            label = text.chat.editPromptField,
-            useLabelAsPlaceholder = true,
-            lineLimits = TextFieldLineLimits.MultiLine(2, 6),
-            cornerRadius = PiCorner.radius,
-            colors = GlassTextFieldDefaults.textFieldColors(
-                borderColor = Color.Transparent,
-            ),
-            cursorBrush = piFieldCursor(),
-        )
-        PiDialogAnswers(
-            dismiss = text.common.cancel,
-            onDismiss = onDismiss,
-            confirm = text.chat.send,
-            onConfirm = { onConfirm(typed) },
-            confirmEnabled = typed.isNotBlank() || hasImages,
-            modifier = Modifier.padding(top = 12.dp),
-            glass = LocalPiBackdrop.current != null,
+    val payload = withContext(Dispatchers.IO) {
+        pictured.mapNotNull { encodeImage(context, it) }
+            // The one moment the bytes are certain: the row pi echoes back is drawn
+            // from this copy, and the copy is named by the hash of the same base64 that
+            // is about to be sent (`ChatPictures.kt`).
+            .onEach { ChatPictureCache.store(context.filesDir, it.attachment) }
+    }
+    // A picture this app had to fit is a smaller raster than the file the reader picked,
+    // so the model is told the ratio in the wording pi uses — the note the machinery
+    // chip already knows how to read. An untouched picture needs none.
+    val notes = payload.mapNotNull { dimensionNote(it.prepared) }
+    val promptWithNotes = buildString {
+        append(pathNote)
+        if (notes.isNotEmpty()) {
+            append("\n\n")
+            append(notes.joinToString("\n"))
+        }
+    }
+    return promptWithNotes to payload.map { it.attachment }
+}
+
+/**
+ * Puts a sent prompt's attachments back into the composer.
+ *
+ * The pictures are the app's own copies in `files/chat-pictures`, named by
+ * [ChatItem.User.imageKeys]; the documents are the absolute paths the prompt already
+ * carried. A copy that has since been pruned is skipped — the transcript has its own
+ * missing-picture state, and a broken tile in the composer would be worse than one
+ * fewer attachment.
+ */
+private fun restoredAttachments(context: Context, prompt: ChatItem.User): List<PendingImage> {
+    val pictures = prompt.imageKeys.mapNotNull { key ->
+        val file = ChatPictureCache.file(context.filesDir, key)
+        if (!file.isFile) return@mapNotNull null
+        PendingImage(
+            id = "edit-image-$key",
+            uri = Uri.fromFile(file),
+            name = file.name,
         )
     }
+    val documents = parsePromptExtras(prompt.text).filePaths.mapNotNull { path ->
+        val file = java.io.File(path)
+        if (!file.isFile) return@mapNotNull null
+        PendingImage(
+            id = "edit-file-$path",
+            uri = Uri.fromFile(file),
+            name = file.name,
+            workspacePath = path,
+        )
+    }
+    return pictures + documents
 }
 
 /**
  * The rows a message's menu offers.
  *
- * One list of [MenuAction]s rather than three rows drawn by hand: a menu is a component —
+ * One list of [MenuAction]s rather than rows drawn by hand: a menu is a component —
  * its panel, row height, press fill and dismissal are the popup's — and the same
- * [PiPopupMenu] the drawer's row actions and the files page's row menu open. The three
- * actions read as one list: copy the source, open it in a sheet to select text from, or
- * branch the conversation from this message. The branch needs the *count* of message
- * records up to the card, which is what the item scope knows and the item itself does
- * not.
+ * [PiPopupMenu] the drawer's row actions and the files page's row menu open.
+ *
+ * The actions belong to the side of the exchange they are about. A reader's own
+ * prompt offers **modify message** and nothing else that rewrites it; an answer
+ * offers **regenerate** and **branch from here**. Copy and select-text belong to
+ * every message. The prompt ordinal is what locates the branch point in pi's
+ * append-only session file; see [ForkPoint].
  *
  * The copy ends with a toast. The panel closes on the tap, so there is no glyph left to
  * turn into a check the way a code block's copy button does — a copy that says nothing
@@ -4145,9 +4384,8 @@ private fun EditPromptDialog(
  */
 private fun messageMenuItems(
     target: ChatItem,
-    counted: Int,
     prompt: ChatItem.User?,
-    forkCount: Int,
+    promptOrdinal: Int,
     streaming: Boolean,
     text: Strings,
     session: pi.kit.mob.pi.PiAgentSession,
@@ -4174,13 +4412,12 @@ private fun messageMenuItems(
     add(
         MenuAction(
             title = text.chat.selectText,
-            // A borrowed glyph's size is a call-site decision (§12.3): this menu's ink sits
-            // at about 19.5dp, and Material Symbols' figure fills three quarters of its
-            // own box, so it is drawn in a [SELECT_TEXT_GLYPH] box — larger than the 24dp
-            // cell, whose transparent spare dp are what keep this row's label on the same
-            // column as the other two.
+            // A borrowed glyph's size is a call-site decision (§12.3), and the cell
+            // that holds it has to be that size too: `Modifier.size` clamps a child to
+            // its own constraint, so a 26dp glyph in a 24dp box silently drew at 24dp
+            // and became the smallest mark in the menu.
             leading = {
-                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(SELECT_TEXT_GLYPH), contentAlignment = Alignment.Center) {
                     Icon(
                         painter = painterResource(R.drawable.ic_select_text),
                         contentDescription = null,
@@ -4194,10 +4431,10 @@ private fun messageMenuItems(
             },
         ),
     )
-    // The answer's own action: the prompt that produced it is re-sent to a fresh
+    // An answer's own action: the prompt that produced it is re-sent to a fresh
     // branch, which is the closest pi's append-only session can get to chat-demo's
     // "another answer under the same question". A running turn has no finished file
-    // to copy, so neither action is offered while it streams.
+    // to copy, so no action is offered while it streams.
     if (!streaming && prompt != null && target is ChatItem.Assistant) {
         add(
             MenuAction(
@@ -4205,35 +4442,44 @@ private fun messageMenuItems(
                 leading = { Icon(MiuixIcons.Refresh, contentDescription = null) },
                 onClick = {
                     onDismiss()
-                    onRegenerate(prompt, forkCount)
+                    onRegenerate(prompt, promptOrdinal)
                 },
             ),
         )
     }
-    if (!streaming && prompt != null) {
+    // "Modify message" belongs to the reader's own turn. Putting it on an answer put
+    // the edit action on every reply as well, which is not what "go back to what I
+    // sent" means.
+    if (!streaming && prompt != null && target is ChatItem.User) {
         add(
             MenuAction(
                 title = text.chat.editAndResend,
                 leading = { Icon(MiuixIcons.Edit, contentDescription = null) },
                 onClick = {
                     onDismiss()
-                    onEdit(prompt, forkCount)
+                    onEdit(prompt, promptOrdinal)
                 },
             ),
         )
     }
-    if (!streaming && counted > 0) {
+    // Branching is a property of an answer: it copies the turn that produced this
+    // reply. It was offered on a prompt too, which branched past a turn the reader had
+    // not asked to include and duplicated the action on both sides of one exchange.
+    if (!streaming && prompt != null && target is ChatItem.Assistant) {
         add(
             MenuAction(
                 title = text.chat.fork,
                 leading = { Icon(MiuixIcons.Share, contentDescription = null) },
                 onClick = {
                     onDismiss()
-                    scope.launch {
-                        val path = withContext(Dispatchers.IO) { session.forkAt(counted) }
-                        val opened = path?.let { session.host.openConversation(it, workspace) }
-                        if (opened == null) toasts?.show(text.chat.forkFailed)
-                    }
+                    forkAndOpen(
+                        scope = scope,
+                        session = session,
+                        workspace = workspace,
+                        point = ForkPoint.ThroughPrompt(promptOrdinal),
+                        toasts = toasts,
+                        failed = text.chat.forkFailed,
+                    )
                 },
             ),
         )
@@ -4373,22 +4619,37 @@ private fun AssistantBlock(
                 onToggle = { showThinking = !showThinking },
                 nested = nested,
             )
-            if (showThinking) {
-                // The gap is the point: previously the control and the block it
-                // opened were flush against each other, so the first line of the
-                // reasoning read as part of the button.
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.bringIntoViewRequester(reasoningBringIntoView)) {
-                    // A streaming block follows its own newest token. The transcript's
-                    // follow rule is about the list; this is the block's own scroll, and
-                    // the report is that opening it while the model thinks left the
-                    // reader at the top of a growing panel.
-                    ReasoningBlock(
-                        thinking = item.thinking,
-                        follow = item.status == ReplyStatus.Streaming,
-                    )
+            AnimatedVisibility(
+                visible = showThinking,
+                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.28f)) +
+                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f)),
+                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
+                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.22f)),
+                label = "reasoningBlock",
+            ) {
+                Column {
+                    // The gap is the point: previously the control and the block it
+                    // opened were flush against each other, so the first line of the
+                    // reasoning read as part of the button.
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.bringIntoViewRequester(reasoningBringIntoView)) {
+                        // A streaming block follows its own newest token. The transcript's
+                        // follow rule is about the list; this is the block's own scroll, and
+                        // the report is that opening it while the model thinks left the
+                        // reader at the top of a growing panel.
+                        ReasoningBlock(
+                            thinking = item.thinking,
+                            follow = item.status == ReplyStatus.Streaming,
+                        )
+                    }
                 }
-                LaunchedEffect(showThinking) {
+            }
+            // The panel grows over a spring, so the scroll request waits for the
+            // layout it is asking to reveal instead of racing the first frame of the
+            // animation.
+            LaunchedEffect(showThinking) {
+                if (showThinking) {
+                    delay(REASONING_REVEAL_MILLIS)
                     reasoningBringIntoView.bringIntoView()
                 }
             }
@@ -4541,6 +4802,12 @@ private fun Composer(
     onValueChange: (String) -> Unit,
     attachments: List<PendingImage>,
     onRemoveImage: (String) -> Unit,
+    /** Whether the composer is holding a prompt that is being modified. */
+    editing: Boolean,
+    onCancelEdit: () -> Unit,
+    /** Focused when a prompt is put back into the field, so the keyboard comes up. */
+    focusRequester: FocusRequester,
+    focusTick: Int,
     /** Opens the pictures a prompt is about to carry, from the tile that was tapped. */
     onOpenPictures: (PictureTarget) -> Unit,
     isStreaming: Boolean,
@@ -4627,6 +4894,18 @@ private fun Composer(
     // has to put away the selection toolbar the first one made possible.
     var fieldFocused by remember { mutableStateOf(false) }
 
+    // Putting a prompt back into the field is only half of "back where it was": the
+    // caret belongs at the end and the keyboard belongs up. The tick is the one-shot
+    // signal; the requester is the field's own node.
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusTick) {
+        if (focusTick > 0) {
+            withFrameNanos { }
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+
     // The air the composer's frame leaves above the keyboard, and the two corrections in
     // how it is measured.
     //
@@ -4676,7 +4955,24 @@ private fun Composer(
     // recompose this subtree on every step of its animation.
     Box(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
-            if (attachments.isNotEmpty()) {
+            // "Modify message" is a state of the composer, not a dialog: a quiet strip
+            // above the attachments says which mode the field is in and offers the one
+            // way out. It is always composed and driven by `editing` so the exit plays
+            // over the strip rather than over an empty row.
+            EditingStrip(
+                visible = editing,
+                label = text.chat.editingMessage,
+                cancel = text.common.cancel,
+                onCancel = onCancelEdit,
+            )
+            AnimatedVisibility(
+                visible = attachments.isNotEmpty(),
+                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.28f)) +
+                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.24f)),
+                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
+                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.18f)),
+                label = "attachmentRow",
+            ) {
                 // Every chip reports the frame it is drawn in and the bitmap it already
                 // holds, so the target a tap builds knows where *every* picked picture
                 // lives — the viewer swipes between them and has to land on the one on
@@ -5133,6 +5429,7 @@ private fun Composer(
                                 // inset inside it, so the caret starts where the glyphs of a
                                 // chip above do rather than on the frame's wall.
                                 .padding(horizontal = 2.dp)
+                                .focusRequester(focusRequester)
                                 .onFocusChanged { fieldFocused = it.isFocused }
                                 .pointerInput(Unit) {
                                     awaitEachGesture {
@@ -5480,72 +5777,65 @@ private fun Composer(
                 // The disc is round by construction: `GlassFloatingActionButton` derives
                 // its shape from the size, so a 40dp button *is* a disc and the shape
                 // cannot drift from the two constants that used to have to stay equal.
-                val armed = enabled && (value.isNotBlank() || attachments.isNotEmpty())
-                val actionLive = isStreaming || armed
-                val actionFill = when {
-                    isStreaming -> PiTone.error()
-                    armed -> MiuixTheme.colorScheme.primary
-                    else -> PiTone.inset()
-                }
-                val actionInk = when {
-                    isStreaming -> MiuixTheme.colorScheme.onError
-                    armed -> MiuixTheme.colorScheme.onPrimary
-                    else -> MiuixTheme.colorScheme.disabledOnSurface
-                }
-                // The two live states are the action's fill with the library's 92% glass
-                // blend; the idle wash already carries its own 10% in `PiTone.inset()`.
-                val actionLayer = if (actionLive) actionFill.copy(alpha = 0.92f) else actionFill
-                val baseActionMaterial = PiGlass.material()
-                val actionMaterial = remember(baseActionMaterial, actionLayer) {
-                    baseActionMaterial.copy(
-                        third = GlassColorLayer(
-                            color = actionLayer,
-                            mode = GlassColorBlendMode.SrcOver,
-                        ),
-                    )
-                }
-                GlassFloatingActionButton(
-                    onClick = {
-                        // The library's FAB has no `enabled` parameter: a tap on a dead
-                        // disc is refused here and said through semantics below, the way
-                        // the drawer's glass actions state an unavailable control.
-                        if (!actionLive) return@GlassFloatingActionButton
-                        haptics.action()
-                        if (isStreaming) onStop() else onSend()
-                    },
-                    modifier = Modifier
-                        .size(40.dp)
-                        // `mergeDescendants` folds the button's own semantics, the
-                        // glyph's description and this `disabled` into one node; a plain
-                        // `semantics` node beside the button's would leave TalkBack
-                        // reading an enabled control.
-                        .semantics(mergeDescendants = true) {
-                            if (!actionLive) disabled()
+                // The disc swaps both its glyph and its whole material when a turn
+                // starts or ends. Cross-fading two discs is the only way to animate a
+                // glass surface whose colour layers feed the shader without rebuilding
+                // the material on every frame (the `RenderNode` trap in docs/UI.md).
+                Crossfade(
+                    targetState = isStreaming,
+                    animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                    label = "sendDisc",
+                ) { streaming ->
+                    val armed = enabled && (value.isNotBlank() || attachments.isNotEmpty())
+                    val actionLive = streaming || armed
+                    val actionFill = when {
+                        streaming -> PiTone.error()
+                        armed -> MiuixTheme.colorScheme.primary
+                        else -> PiTone.inset()
+                    }
+                    val actionInk = when {
+                        streaming -> MiuixTheme.colorScheme.onError
+                        armed -> MiuixTheme.colorScheme.onPrimary
+                        else -> MiuixTheme.colorScheme.disabledOnSurface
+                    }
+                    // The two live states are the action's fill with the library's 92%
+                    // glass blend; the idle wash already carries its own 10%.
+                    val actionLayer = if (actionLive) actionFill.copy(alpha = 0.92f) else actionFill
+                    val baseActionMaterial = PiGlass.material()
+                    val actionMaterial = remember(baseActionMaterial, actionLayer) {
+                        baseActionMaterial.copy(
+                            third = GlassColorLayer(
+                                color = actionLayer,
+                                mode = GlassColorBlendMode.SrcOver,
+                            ),
+                        )
+                    }
+                    GlassFloatingActionButton(
+                        onClick = {
+                            if (!actionLive) return@GlassFloatingActionButton
+                            haptics.action()
+                            if (streaming) onStop() else onSend()
                         },
-                    backdrop = LocalPiBackdrop.current,
-                    // The composer's frame is the same near-white glass as this disc, and
-                    // Miuix's chip-sized shadow disappears on it. `Float` is the drawer's
-                    // answer to the same ground (the settings disc on #F7F7F7), so the
-                    // disc keeps an edge without inventing a second fill.
-                    shadow = GlassShadows.Float,
-                    material = actionMaterial,
-                    size = 40.dp,
-                    fill = actionFill,
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            if (isStreaming) R.drawable.ic_stop else R.drawable.ic_arrow_up,
-                        ),
-                        contentDescription = if (isStreaming) text.chat.stop else text.chat.send,
-                        // 24dp of box for the 12 units of ink the stop square is: about
-                        // a third of the disc, the proportion Material's own stop button
-                        // uses. The send arrow is 22dp for 14 units, so the drawn mark is
-                        // about 13dp on the 40dp disc — the same proportion the old pair
-                        // drew.
-                        modifier = Modifier.size(if (isStreaming) 24.dp else 22.dp),
-                        tint = actionInk,
-                    )
-                }
+                        modifier = Modifier
+                            .size(40.dp)
+                            .semantics(mergeDescendants = true) {
+                                if (!actionLive) disabled()
+                            },
+                        backdrop = LocalPiBackdrop.current,
+                        shadow = GlassShadows.Float,
+                        material = actionMaterial,
+                        size = 40.dp,
+                        fill = actionFill,
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (streaming) R.drawable.ic_stop else R.drawable.ic_arrow_up,
+                            ),
+                            contentDescription = if (streaming) text.chat.stop else text.chat.send,
+                            modifier = Modifier.size(if (streaming) 24.dp else 22.dp),
+                            tint = actionInk,
+                        )
+                    }
                     }
                 }
             }
@@ -5558,6 +5848,7 @@ private fun Composer(
             }
         }
     }
+}
 }
 
 /** The character that runs a shell command in the composer, instead of the agent. */
@@ -5687,6 +5978,9 @@ internal fun rowGap(previous: TranscriptRow?, row: TranscriptRow): Dp {
  * tool call sat closer to the thinking above it than to the thinking below it.
  */
 private val REASONING_ANSWER_GAP = 5.dp
+
+/** The spring the reasoning block opens over; the reveal scroll waits for it. */
+private const val REASONING_REVEAL_MILLIS = 240L
 
 /**
  * How much blank transcript sits under the last line of an answer.
@@ -6195,6 +6489,7 @@ private fun ModelMenu(
         PiMenuRow(
             title = row.model,
             summary = row.summary,
+            summaryLines = 2,
             enabled = row.enabled,
             selected = row.selected,
             // `PiMenuRow` buzzes a changed choice itself (see `ThinkingMenu`).
@@ -6830,6 +7125,7 @@ private fun WorkspaceMenu(
         PiMenuRow(
             title = text.chat.workspaceChip(workspace.label, workspace.path == defaultPath),
             summary = workspace.displayPath(home),
+            summaryLines = 2,
             selected = workspace.path == current,
             onClick = { pick { onPick(workspace.path) } },
         )
@@ -7094,9 +7390,13 @@ private data class EncodedImage(
  * and below both it is sent exactly as picked.
  */
 private fun encodeImage(context: Context, image: PendingImage): EncodedImage? = runCatching {
-    val mime = context.contentResolver.getType(image.uri) ?: "image/jpeg"
     val bytes = context.contentResolver.openInputStream(image.uri)?.use { readAtMost(it) }
         ?: return@runCatching null
+    // The app's own chat-picture copies are spelled `.jpg` whatever the bytes are
+    // (`ChatPictureCache.SUFFIX`), so a restored PNG would be sent as `image/jpeg` if
+    // the provider's type were trusted. The magic number is the fact; the provider is
+    // the fallback for a picked file whose bytes are not one of the three formats.
+    val mime = mimeOf(bytes) ?: context.contentResolver.getType(image.uri) ?: "image/jpeg"
     val prepared = prepareImageForSend(bytes, mime) ?: return@runCatching null
     EncodedImage(
         attachment = ImageAttachment(
@@ -7106,6 +7406,16 @@ private fun encodeImage(context: Context, image: PendingImage): EncodedImage? = 
         prepared = prepared,
     )
 }.getOrNull()
+
+
+/** The three image formats the send path knows by their first bytes, or null. */
+private fun mimeOf(bytes: ByteArray): String? = when {
+    bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() -> "image/png"
+    bytes.size >= 12 && bytes[0] == 'R'.code.toByte() && bytes[8] == 'W'.code.toByte() -> "image/webp"
+    bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
+    bytes.size >= 6 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() -> "image/gif"
+    else -> null
+}
 
 /** Read size of every bounded stream read on the attachment path. */
 private const val STREAM_CHUNK = 64 * 1024

@@ -666,8 +666,11 @@ helper for exactly that hold). The sessions page's three dialogs and
 the personalization page's avatar sheet were the same bug and now follow the same rule.
 
 **Transient messages are the app's floating capsule**, raised through `LocalPiToast`. It is
-the same fill as a bar's controls — a `PiGlass.fill()` pill on the window's top layer —
-placed above the composer rather than over it. Three other implementations were tried:
+the same material as a bar's controls — a `PiGlass.panel` pill on the window's top layer —
+placed above the composer rather than over it. The capsule samples the scene layer each
+page's `PiPopupHostProvider` already records for its menus, published upward through
+`PiSceneBackdrop`; it is a sibling of that recording, never part of it. Three other
+implementations were tried:
 the platform's `Toast` twice, whose card in the system's colours with the launcher icon
 beside the text reads as a notification that landed on the page, and Miuix's snackbar
 once, which is a full-width bar pinned to the window's bottom edge where the composer
@@ -750,7 +753,7 @@ because the strip version was worse:
   material's shadow is part of `glassPanel` and is applied to the glass shape itself; on
   the fallback path the fill still carries the separation alone.
 - **Over a picture, the capsule is still the capsule.** The picture viewer's chrome is the
-  header's object — 42dp, `PiGlass.fill()`, `onSurface` ink, a 22dp glyph — because a floating
+  header's object — 42dp, `PiGlass.panel`, `onSurface` ink, a 22dp glyph — because a floating
   control is one object in this app whatever page it floats over. A dark scrim (38% of black,
   white ink) was tried first, on the argument that a photograph is not a page; it is legible,
   and it is a second family of controls for one screen. Over a white screenshot the capsule's
@@ -796,8 +799,9 @@ The state that matters is the one that is *not* the happy path, and that one alr
 place.
 
 **A toast is part of the page, not a visit from the system.** The app draws the capsule
-itself: `PiGlass.fill()`, the fill the bar's marks use, so it reads as one of the page's
-floating objects. The platform's `Toast` held the implementation
+itself: `PiGlass.panel` over the page's scene backdrop, the material the bar's marks
+use, so it reads as one of the page's floating objects. The platform's `Toast` held the
+implementation
 twice, and Miuix's snackbar once; the first brought its own card in the system's colours
 with the launcher icon beside the text, and the second was a full-width bar on the
 window's bottom edge. Both read as a notification that had landed on the page. The host
@@ -840,22 +844,24 @@ the division: the drawer read as one page split by a seam that was not there.
 
 Two consequences of that order are worth naming. The card's corner is set on its
 `graphicsLayer` and only while `progress > 0`: at rest the page *is* the window, and a
-radius there would cut the screen's own corners. And neither half carries a shadow: the
-palette step at the seam is the whole of the depth, in both schemes.
+radius there would cut the screen's own corners. The card carries a shadow, but not as
+a `graphicsLayer` elevation: that shadow is directional (light from the top) and would
+be deeper below the card than above it. It is a zero-offset `dropShadow` on a sibling
+that repeats the card's translation and scale, so the halo at the seam is symmetric,
+and it fades with the drawer's progress so the page at rest has no edge to lift from.
 
 **The corner is the page's, not a card's.** It was 24dp — `PiCorner.popup`, the menu
 panel's figure — and a window cut with a panel's corner reads as a small object's radius
 carried over: the card's trailing pair of corners is the whole of the "this is a card"
-signal while the drawer is out, so the card is cut at **32dp** now, one step above the
+signal while the drawer is out, so the card is cut at **40dp** now, one step above the
 popup family rather than in it, because this is the only surface in the app as large as
-the window and a corner has to scale with what it cuts (drawn at 30.4dp through the
-layer's 0.95 scale). 32dp is also the figure at which the card's curve stays concentric
-with the chrome it cuts past: the composer's field frame keeps the band's 12dp gutter and
-12dp of air above the card's bottom, so its own 20dp corner arc is centred
-12 + 20 = 32dp from the card's corner — the same centre the card's 32dp corner has — and
-the two arcs run a constant 12dp apart. A larger figure pulls them together: at 40dp the
-centres separate and the closest points come to about 9dp, which is the card's corner
-beginning to reach the control.
+the window and a corner has to scale with what it cuts (drawn at 38dp through the
+layer's 0.95 scale). 40dp is the figure the drawer settled on once the 32dp card had
+been lived with; the cost is that the composer's field frame, whose 20dp arc is centred 32dp
+from the card's corner, is no longer exactly concentric — the closest points come to
+about 9dp instead of 12dp. That is the card's corner beginning to reach the control, and
+it is accepted here because the window-scale silhouette is the stronger read while the
+drawer is out. A larger figure would make the two corners fight.
 
 Opening a conversation from the list closes the drawer *before* the page is rebuilt: the
 open/closed answer is published when the settle starts, not when it ends, because the

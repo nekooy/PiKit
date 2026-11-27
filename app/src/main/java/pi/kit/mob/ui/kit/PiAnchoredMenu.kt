@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -141,6 +144,15 @@ internal fun BoxScope.PiAnchoredMenu(
     val rows = if (morph) {
         transition.animateFloat({ GlassMotion.transformContentMaterial(targetState) }, label = "rows") { if (it) 1f else 0f }
     } else opacity
+    // Miuix opens a context menu at a 4dp corner and lets the corner grow with the
+    // same spring that grows the panel. A fixed 24dp corner reached its final curve
+    // while the frame was still a sliver, which is one of the reasons the panel read
+    // as a rectangle fading in rather than as a menu unfolding.
+    val cornerProgress = if (morph) {
+        null
+    } else {
+        transition.animateFloat({ GlassMotion.popupMorph() }, label = "corner") { if (it) 1f else 0f }
+    }
     val dismiss by rememberUpdatedState(onDismissRequest)
     BackHandler(enabled = open) { dismiss() }
 
@@ -161,11 +173,18 @@ internal fun BoxScope.PiAnchoredMenu(
     // same pass; the copy's layer re-runs because it also reads the animation states.
     val travel = remember { TransformTravel() }
     val copyRect = anchor.contentBounds.takeUnless { it.isEmpty } ?: trigger
-    // One shape for the whole transition: the 24dp corner is clamped to half the smaller
-    // side while the frame is still small, so the collapsed endpoint is the trigger's own
-    // capsule — and the corner is not read from the animation in composition (docs/UI.md,
-    // *State, and what a frame may not cost*).
+    // The morph path keeps one fixed 24dp silhouette: its frame starts as the trigger
+    // itself, whose own surface already has the control's corner. The Auto path is the
+    // library's context-menu reveal and animates 4dp -> 24dp with the popup spring.
     val shape = remember { GlassShape(PiCorner.popup) }
+    val contextShape = remember {
+        GlassShape(
+            topStart = AnimatedCornerSize({ cornerProgress?.value ?: 1f }, 4.dp, PiCorner.popup),
+            topEnd = AnimatedCornerSize({ cornerProgress?.value ?: 1f }, 4.dp, PiCorner.popup),
+            bottomEnd = AnimatedCornerSize({ cornerProgress?.value ?: 1f }, 4.dp, PiCorner.popup),
+            bottomStart = AnimatedCornerSize({ cornerProgress?.value ?: 1f }, 4.dp, PiCorner.popup),
+        )
+    }
     val visuals = GlassPopupDefaults.visuals()
     val material = glassSurface(backdrop, visuals)
     val shadowOutsets = remember(visuals.shadow) {
@@ -269,23 +288,31 @@ internal fun BoxScope.PiAnchoredMenu(
                     ),
                 )
                 return@Layout layout(constraints.maxWidth, constraints.maxHeight) {
-                    val left = (frame.left - origin.x).roundToInt()
-                    val top = (frame.top - origin.y).roundToInt()
+                    val localLeft = frame.left - origin.x
+                    val localTop = frame.top - origin.y
+                    val left = localLeft.roundToInt()
+                    val top = localTop.roundToInt()
                     background.placeWithLayer(left, top) {
-                        alpha = opacity.value.coerceIn(0f, 1f)
+                        // The panel material and its shadow are opaque from the first
+                        // frame, as in Miuix; only the rows fade in over them. Fading
+                        // the glass itself made the open read as a rectangle appearing
+                        // out of the page rather than a surface unfolding from the row.
+                        alpha = 1f
                         outsets = shadowOutsets
+                        translationX = localLeft - left
+                        translationY = localTop - top
                     }
-                    val scale = if (size.width > 0 && size.height > 0) {
-                        minOf(frame.width / size.width, frame.height / size.height)
-                    } else {
-                        1f
-                    }
+                    // The library scales the *content* by the panel's own width spring,
+                    // pinned at its top-left; the panel's clip does the revealing. The
+                    // old min(width-ratio, height-ratio) kept the rows at a quarter of
+                    // the panel for most of the opening and centred them, which is what
+                    // made the text appear to drift inside the frame.
+                    val scale = GlassMotion.POPUP_START_WIDTH +
+                        (1f - GlassMotion.POPUP_START_WIDTH) * reveal
                     foreground.placeWithLayer(left, top) {
                         transformOrigin = TransformOrigin(0f, 0f)
                         scaleX = scale
                         scaleY = scale
-                        translationX = (frame.width - size.width * scale) / 2
-                        translationY = (frame.height - size.height * scale) / 2
                         alpha = opacity.value.coerceIn(0f, 1f)
                         // Blur belongs to the opening only: on exit it smears the
                         // disappearing rows into a ghost over the page.
@@ -296,7 +323,7 @@ internal fun BoxScope.PiAnchoredMenu(
                         }
                         renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
                         clip = true
-                        this.shape = shape
+                        this.shape = contextShape
                     }
                 }
             }
@@ -306,21 +333,21 @@ internal fun BoxScope.PiAnchoredMenu(
             val frame = popupMorphBounds(trigger, settled, geometry.value, center.value)
             val background = children[0].measure(Constraints.fixed(frame.width.roundToInt(), frame.height.roundToInt()))
             layout(constraints.maxWidth, constraints.maxHeight) {
-                val left = (frame.left - origin.x).roundToInt()
-                val top = (frame.top - origin.y).roundToInt()
+                val localLeft = frame.left - origin.x
+                val localTop = frame.top - origin.y
+                val left = localLeft.roundToInt()
+                val top = localTop.roundToInt()
                 background.placeWithLayer(left, top) {
                     alpha = if (anchorContent != null) 1f else opacity.value.coerceIn(0f, 1f)
                     outsets = shadowOutsets
+                    translationX = localLeft - left
+                    translationY = localTop - top
                 }
-                val scale = if (size.width > 0 && size.height > 0) {
-                    minOf(frame.width / size.width, frame.height / size.height)
-                } else 1f
+                val scale = if (size.width > 0f) frame.width / size.width else 1f
                 foreground.placeWithLayer(left, top) {
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = scale
                     scaleY = scale
-                    translationX = (frame.width - size.width * scale) / 2
-                    translationY = (frame.height - size.height * scale) / 2
                     val fraction = rows.value.coerceIn(0f, 1f)
                     alpha = fraction
                     val blur = if (anchorContent != null) GlassMotion.TRANSFORM_BLUR_PX * (1f - fraction) else 0f
@@ -376,6 +403,24 @@ internal fun BoxScope.PiAnchoredMenu(
                 }
             }
         }
+    }
+}
+
+/**
+ * A corner whose radius is read from an animation state at draw time.
+ *
+ * Miuix's `MeasuredCorner` does the same for its popup: the shape object stays stable
+ * for the whole transition, and the renderer samples the spring as it draws, so the
+ * panel's silhouette changes without re-creating the glass surface every frame.
+ */
+private class AnimatedCornerSize(
+    private val progress: () -> Float,
+    private val start: Dp,
+    private val end: Dp,
+) : CornerSize {
+    override fun toPx(shapeSize: Size, density: Density): Float = with(density) {
+        val fraction = progress().coerceIn(0f, 1f)
+        (start + (end - start) * fraction).toPx()
     }
 }
 

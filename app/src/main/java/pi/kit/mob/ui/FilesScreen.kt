@@ -189,7 +189,7 @@ import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.icon.extended.Notes
 import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import java.io.File
@@ -847,7 +847,7 @@ private fun FileRow(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .squircleSurface(color = tileColor, cornerRadius = 10.dp),
+                        .squircleBackground(color = tileColor, cornerRadius = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

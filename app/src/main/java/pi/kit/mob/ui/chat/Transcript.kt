@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.painterResource
@@ -67,6 +68,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -571,7 +573,7 @@ internal fun ToolCallRow(item: ChatItem.Tool, text: Strings) {
             // is a contrast rather than a colour; see `PiTone.inset`'s KDoc.
             Surface(
                 color = PiTone.inset(),
-                shape = ROW_SHAPE,
+                shape = rememberRowShape(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp)) {
@@ -753,7 +755,7 @@ internal fun DisclosureRow(
         Row(
             modifier = Modifier
                 .offset(x = -DISCLOSURE_BLEED)
-                .clip(ROW_SHAPE)
+                .clip(rememberRowShape())
                 .indication(interactions, LocalIndication.current)
                 .padding(horizontal = DISCLOSURE_BLEED, vertical = DISCLOSURE_PAD),
             verticalAlignment = Alignment.CenterVertically,
@@ -925,7 +927,7 @@ internal fun ReasoningToggle(
  * `surfaceContainerHigh`, "one step past the card's `surfaceContainer`", which is a
  * step in the light scheme and *no* step at all in the dark one, where the palette
  * gives both roles #242424; there the reasoning floated with no panel around it.
- * Same shape as the tool output panel beside it, [ROW_SHAPE], because the two are the
+ * Same shape as the tool output panel beside it, [rememberRowShape], because the two are the
  * same thing: an information-dense inset inside a turn.
  */
 @Composable
@@ -948,7 +950,7 @@ internal fun ReasoningBlock(
     }
     Surface(
         color = PiTone.inset(),
-        shape = ROW_SHAPE,
+        shape = rememberRowShape(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
@@ -1275,7 +1277,8 @@ private val LIVE_DOT_SIZE = 6.dp
  * sits *inside* one takes a step in: 12dp, which is the shape both of a turn's expanded
  * blocks use.
  */
-internal val ROW_SHAPE = RoundedCornerShape(12.dp)
+@Composable
+private fun rememberRowShape(): Shape = remember { GlassShape(12.dp) }
 
 // ------------------------------------------------------------------ arguments
 

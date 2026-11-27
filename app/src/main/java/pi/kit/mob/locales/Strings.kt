@@ -223,12 +223,12 @@ interface Strings {
 
         /** The answer's own menu: send the same prompt to a fresh branch. */
         val regenerate: String
+
+        /** The reader's own menu: put this prompt back into the composer. */
         val editAndResend: String
 
-        /** The edit dialog: its title, its field label, and what a branch costs. */
-        val editPromptTitle: String
-        val editPromptField: String
-        val editPromptSummary: String
+        /** The composer's strip while a prompt is being modified. */
+        val editingMessage: String
         val sessions: String
         val newSession: String
         val compacting: String
@@ -799,6 +799,7 @@ interface Strings {
         val deleteBodyMany: String
         fun renameFailed(reason: String): String
         fun deleteFailed(reason: String): String
+        fun deleted(count: Int): String
         fun partiallyDeleted(removed: Int, total: Int): String
 
         /**

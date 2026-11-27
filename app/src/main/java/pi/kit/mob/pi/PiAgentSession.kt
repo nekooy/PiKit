@@ -1824,6 +1824,38 @@ class PiAgentSession internal constructor(
     }
 
     /**
+     * Copies everything **before** the [ordinal]th user prompt, by prompt order.
+     *
+     * A prompt is one `"role":"user"` record in pi's JSONL, so the ordinal is stable
+     * even when the turn that follows it contains tool calls, tool results, and
+     * text-only assistant messages the app's transcript folds into steps. Counting
+     * app rows instead was the bug that cut a branch before the previous answer.
+     */
+    fun forkBeforePrompt(ordinal: Int): String? {
+        val path = sessionPath ?: return null
+        val file = File(path)
+        if (!file.isFile) return null
+        val lines = runCatching { file.readLines() }.getOrNull() ?: return null
+        val bounds = forkPromptBounds(lines, ordinal) ?: return null
+        return forkAt(bounds.first)
+    }
+
+    /**
+     * Copies the whole turn opened by the [ordinal]th user prompt.
+     *
+     * "Branch from this reply" keeps the question, every step of its work, and the
+     * answer as the branch's history; the next prompt is the branch's future.
+     */
+    fun forkThroughPrompt(ordinal: Int): String? {
+        val path = sessionPath ?: return null
+        val file = File(path)
+        if (!file.isFile) return null
+        val lines = runCatching { file.readLines() }.getOrNull() ?: return null
+        val bounds = forkPromptBounds(lines, ordinal) ?: return null
+        return forkAt(bounds.second)
+    }
+
+    /**
      * Stops this conversation for good and releases its scope.
      *
      * [PiHost.closeConversation]'s half of a close: the transcript is pi's and already
@@ -4264,6 +4296,41 @@ internal fun PiSettings.toLaunchOptions(
     chatPromptExtension = chatPromptExtension,
     chatWebExtension = chatWebExtension,
 )
+
+/**
+ * The message-record indices a prompt ordinal identifies.
+ *
+ * The first value is the number of message records **before** the prompt (the
+ * [forkRecords] count that keeps the history before it); the second is the number of
+ * records up to and including the whole turn the prompt opened (the next user prompt
+ * begins after it, so that is where the copy stops).
+ *
+ * Only `"type":"message"` records are counted, and the role is read from the record's
+ * first `"role"` field. That is enough because a user message is one record whatever
+ * its content: pictures, file-path headers and text do not change the sequence.
+ */
+internal fun forkPromptBounds(lines: List<String>, ordinal: Int): Pair<Int, Int>? {
+    if (ordinal < 0 || lines.size < 2) return null
+    var record = 0
+    var seen = 0
+    var start = -1
+    for (line in lines.drop(1)) {
+        if (line.isBlank() || !line.contains("\"type\":\"message\"")) continue
+        val role = SESSION_ROLE.find(line)?.groupValues?.getOrNull(1)
+        if (role == "user") {
+            if (start >= 0) return start to record
+            if (seen == ordinal) {
+                start = record
+            } else {
+                seen++
+            }
+        }
+        record++
+    }
+    return if (start >= 0) start to record else null
+}
+
+private val SESSION_ROLE = Regex("\"role\"\\s*:\\s*\"([^\"]+)\"")
 
 /**
  * The records a branch up to [messages] message records keeps.

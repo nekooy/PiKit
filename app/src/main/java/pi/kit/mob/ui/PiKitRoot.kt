@@ -92,6 +92,7 @@ import pi.kit.mob.ui.kit.DarkNavigationBar
 import pi.kit.mob.ui.kit.LightStatusBar
 import pi.kit.mob.ui.kit.LocalPiToast
 import pi.kit.mob.ui.kit.PiConfirm
+import pi.kit.mob.ui.kit.PiCustomDialog
 import pi.kit.mob.ui.kit.PiCorner
 import pi.kit.mob.ui.kit.PiDialogAnswers
 import pi.kit.mob.ui.kit.PiMotion
@@ -105,7 +106,6 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -557,7 +557,7 @@ private fun RootContent(
     var warningsDismissed by rememberSaveable { mutableStateOf(false) }
     if (warnings.isNotEmpty()) {
         val dismiss = { warningsDismissed = true }
-        WindowDialog(
+        PiCustomDialog(
             show = !warningsDismissed,
             title = text.root.environmentIncomplete,
             onDismissRequest = dismiss,

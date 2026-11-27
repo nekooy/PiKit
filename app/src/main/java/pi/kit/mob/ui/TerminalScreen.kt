@@ -81,6 +81,7 @@ import pi.kit.mob.ui.kit.LocalPiBarBottom
 import pi.kit.mob.ui.kit.LocalPiHaptics
 import pi.kit.mob.ui.kit.LocalPiNavigationInset
 import pi.kit.mob.ui.kit.PiCorner
+import pi.kit.mob.ui.kit.PiMenuDivider
 import pi.kit.mob.ui.kit.PiMenuRow
 import pi.kit.mob.ui.kit.PiPage
 import pi.kit.mob.ui.kit.PiPopupMenu
@@ -680,8 +681,13 @@ private fun TerminalSessionMenu(
     // the last entry of the list it empties. It is the same row as the shells above
     // it with the error role for a title, which is the one cue that says this entry
     // is not a choice.
+    PiMenuDivider()
     PiMenuRow(
         title = text.terminal.closeAllTerminals,
+        // The shell rows above lead with a 26dp radio mark. The action row must
+        // reserve the same cell or its title starts 34dp left of every title it
+        // belongs beside.
+        startAction = { Box(Modifier.size(26.dp)) },
         titleColor = MiuixTheme.colorScheme.error,
         onClick = {
             onPicked()

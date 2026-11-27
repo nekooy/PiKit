@@ -322,6 +322,13 @@ ControlChip(
   Do not wrap them in `ListPopupColumn` and do not hand `GlassPopup` a panel of your own.
 - **The material is the library's**: the corner is `PiCorner.popup` (24dp), and the
   scroll viewport is capped at `GlassPopupDefaults.MaxHeight` (416dp).
+- **A destructive row is separated by `PiMenuDivider`**, never by a second red row
+  directly under the choices: the divider is the library's 20dp/7.75dp/0.5dp group
+  line, and a menu with no group boundary makes "delete" read as one more choice.
+- **A row's summary is one line** (`PiMenuRow.summaryLines = 1`), the library's own
+  popup rule; the model row's two-fact summary and a workspace's long path pass 2
+  explicitly. Mixing one- and two-line summaries in a menu put three row heights in
+  one panel.
 
 A menu belongs to the composition that registers it. Keep a history or transcript
 menu at the drawer or page, not inside a lazy item: the item can recycle, move or
@@ -353,9 +360,12 @@ second circle around `MiuixIcons.Ok`.
 `SessionsScreen` also *provides* that backdrop around its windows, so the rename,
 delete and mode questions are glass over the drawer rather than opaque windows: a
 glass dialog draws in the root Scaffold, so it is outside the layer it samples.
-The toast capsule is the one remaining `PiGlass.fill()` control: it is raised on the
-window's top layer, above every page, where there is nothing to sample. All of these
-are floating objects, not rows.
+The toast capsule is real glass: `PiToastProvider` keeps a
+`PiSceneBackdrop` relay, every `PiPopupHostProvider` publishes the scene layer it already
+records for its menus into it, and the capsule draws `PiGlass.panel` over that layer. It
+sits above every page, but it is a sibling of the page's recording rather than part of
+it, which is what keeps the first red line intact. All of these are floating objects,
+not rows.
 
 ## Shapes: one corner, and squircle for the hand-drawn ones
 
@@ -366,8 +376,11 @@ call site so the whole interface is cut with the same corner (§13, *Shapes*). T
 glass renderer's `GlassShape` carries its own corner smoothing, so a glass panel is
 already continuous-cornered. The one surface larger than that family — the
 conversation while the drawer is out — is cut at its own figure, `PAGE_CARD_CORNER`
-(32dp) in `ChatScreen.kt`: it is the size of the window, so its corner is a step above
-the menus' `PiCorner.popup` rather than one of the page's cards (§13, *Navigation*).
+(40dp) in `ChatScreen.kt`: it is the size of the window, so its corner is a step above
+the menus' `PiCorner.popup` rather than one of the page's cards. It also carries a
+zero-offset, symmetric shadow (`dropShadow` in its own transformed sibling, not the
+card's clipped layer), so the seam against the drawer has the same depth above and
+below the card (§13, *Navigation*).
 
 **A hand-drawn rectangular surface uses the squircle modifiers, not
 `RoundedCornerShape`.** A `clip(RoundedCornerShape(20.dp))` beside a Miuix card is a
@@ -504,6 +517,13 @@ takes the same padding (§9.2).
   edge is the window's, so the last row sits under the gesture bar unless the content
   clears it. On a scrolling body the inset goes *inside* the scroll, so the text
   travels through it and the panel's fill still reaches the window's edge.
+- **A glass sheet's content clears the header with the `PaddingValues` the library
+  returns.** 0.9.5-rc01's `GlassBottomSheet(progressiveBlur = true)` draws its drag
+  handle and title *over* the body and passes the measured header height as the
+  content lambda's top inset. `PiSheet` applies it before composing the caller's
+  content; ignoring it put the first line of every sheet — the select-text sheet was
+  the visible one — under the title. The window fallback has no overlay header, so its
+  path passes nothing.
 - **A card inside a sheet is a glass card.** `PiSheetSection` fills its `Card` with
   `PiTone.cardOnGlass()` — a 4% wash of the surface ink — not the default
   `surfaceContainer`: measured in the dark scheme, the sheet's glass body is rgb(37)
@@ -634,6 +654,14 @@ adds a spring of its own moves differently the next time the library does (§13)
 transcript carries **no `animateItem`** — it replays the appearance animation every
 time a row scrolls back into view, which flickered the list and fought the follow
 rule (§7.3); its absence is a fix, not an omission.
+
+A content state change is its own vocabulary, and it comes from the library too:
+`GlassMotion.springOf(damping, response)` supplies the specs. A list item leaving uses
+the popup exit spring (`0.95/0.2`) with entry and placement off; a panel that changes
+height uses a critically damped spring (`1/0.22`) so it never overshoots; a control
+that swaps two states cross-fades (`1/0.2`, the copy button's `GLYPH_SWAP`); small
+appearing controls use fade plus scale. A page does not write a raw `spring(...)` of
+its own.
 
 ## The checkers that hold the line
 
