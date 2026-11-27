@@ -68,6 +68,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -483,6 +484,14 @@ internal fun ChatScreen(
     // last frame of a close, which recomposed the whole drawer exactly as the spring
     // landed — the other half of the end-of-animation hitch.
     val drawerVisible = drawer.open
+    // The card's corner is read at draw time from the drawer's own progress, so the
+    // silhouette rounds as the page becomes a card instead of snapping to 40dp on the
+    // first pixel of the drag. One shape object serves the card and the shadow so the
+    // two silhouettes cannot disagree.
+    val cardShape = remember {
+        val corner = CardCornerSize(PAGE_CARD_CORNER) { drawer.progress }
+        GlassShape(corner, corner, corner, corner)
+    }
     val settlePage: (open: Boolean) -> Unit = { open ->
         drawer.settleTo(open, velocity = 0f, scope = rootScope)
         focus.clearFocus()
@@ -1012,8 +1021,15 @@ internal fun ChatScreen(
         // clips the card to its rounded silhouette; this node is not clipped, so the
         // shadow can sit outside the card's edge. The offset is zero on both axes on
         // purpose: the light has no direction here, so the halo above and below the
-        // card is the same depth. It appears with the drawer's progress and never at
-        // rest, where the page is the window and has no edge to lift from.
+        // card is the same depth.
+        //
+        // Its alpha is binary while the card is being a card: the elevation does not
+        // change between "a third out" and "fully out", and fading it with progress
+        // made the halo appear only in the last frames of the drag — the seam stayed
+        // flat for most of the gesture and then a dark edge popped out at the end.
+        // The corner radius carries the transition instead: it grows from square to
+        // 40dp with the same progress, so at one pixel of drag there is no rounded
+        // wedge at the screen's corners for the shadow to outline.
         Box(
             Modifier
                 .fillMaxSize()
@@ -1024,10 +1040,10 @@ internal fun ChatScreen(
                     scaleX = scale
                     scaleY = scale
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
-                    alpha = progress
+                    alpha = if (progress > 0f) 1f else 0f
                 }
                 .dropShadow(
-                    shape = GlassShape(PAGE_CARD_CORNER),
+                    shape = cardShape,
                     shadow = Shadow(
                         radius = 24.dp,
                         color = Color.Black,
@@ -1052,10 +1068,10 @@ internal fun ChatScreen(
                     scaleY = scale
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
                     // Rounded only while it is a card. At rest the page is the window,
-                    // and a corner radius there would cut the screen. `GlassShape` rather
-                    // than `RoundedCornerShape`: the card's corner during the drag is the
-                    // same continuous curve as the cards it uncovers.
-                    shape = GlassShape(PAGE_CARD_CORNER)
+                    // and a corner radius there would cut the screen. The radius is read
+                    // at draw time and grows from zero, so the screen's corners do not
+                    // snap to 40dp on the first pixel of a drag.
+                    shape = cardShape
                     clip = progress > 0f
                 }
                 // After the layer, so the fill travels with the card. Before it, the
@@ -1428,28 +1444,19 @@ private fun ChatHeader(
             )
         }
         Spacer(Modifier.width(14.dp))
-        // The mode name is a floating object like the two ends of the row, not loose
-        // type over the transcript. It had no surface of its own, so a row scrolled
-        // under it read through the letters — the "header title and content overlap"
-        // defect. The capsule is the same height as the leading disc and the trailing
-        // pill, and the same `PiGlass.material()`; the title is still a label, not a
-        // control, so the capsule takes no touch.
-        Box(
-            modifier = Modifier
-                .height(HEADER_MARK_SIZE)
-                .piGlass(RoundedCornerShape(percent = 50))
-                .padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.title3,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        // The mode name is a label, not a control: it stands between the row's two
+        // glass objects on the page's own surface. A capsule here put a third floating
+        // object in a row that is about the two ends, and it spent width and height on
+        // a word that only names the page; the title reads better as type over the
+        // fading transcript, which is what the header's arrangement is for.
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.title3,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Spacer(Modifier.weight(1f))
         val trailingShape = RoundedCornerShape(percent = 50)
         val trailingGlass = PiGlass.panel(trailingShape)
@@ -2445,12 +2452,12 @@ private fun ChatPage(
         // dissolves into the page instead of colliding with a capsule.
         // The fade belongs to the **status bar's bottom edge**, not to the button row's.
         //
-        // Its solid part covers the whole header band rather than only the status bar.
-        // The title is a glass capsule now, but a row at full contrast directly under
-        // it still read as content colliding with the header. The solid part reaches
-        // the same `headerSpace` the list uses for its top clearance, and the ramp
-        // starts below the last capsule.
-        val fadeSolidHeight = topInset + HEADER_CLEARANCE
+        // Its solid part is exactly the status bar's height: the ramp starts at the
+        // clock's line, so the marks float over a dissolving transcript instead of over
+        // an opaque band. The solid part once reached the whole header band to hide the
+        // title's lack of a surface; with the title back to plain type that band is a
+        // grey strip again, and it costs the transcript the first 86dp of the page.
+        val fadeSolidHeight = topInset
         val fadeHeight = fadeSolidHeight + FADE_TAIL
         val fadeSolid = if (fadeHeight > 0.dp) fadeSolidHeight / fadeHeight else 0f
         val ramp = 1f - fadeSolid
@@ -3705,6 +3712,24 @@ private const val CHAT_SHRINK = 0.05f
  * at 38dp on screen.
  */
 private val PAGE_CARD_CORNER = 40.dp
+
+/**
+ * A corner whose radius is read from the drawer's progress when the layer draws.
+ *
+ * The page becomes a card by moving and shrinking; its corner radius is part of the
+ * same move. Reading it in composition would recompose the whole page on every drag
+ * frame, and reading a fixed 40dp cut four 80px wedges out of the screen's corners on
+ * the first pixel of a drag — the light notch that appeared under the status bar
+ * before the card had moved out from under it.
+ */
+private class CardCornerSize(
+    private val radius: Dp,
+    private val progress: () -> Float,
+) : CornerSize {
+    override fun toPx(shapeSize: Size, density: Density): Float = with(density) {
+        (radius * progress().coerceIn(0f, 1f)).toPx()
+    }
+}
 
 /**
  * The composer band's bottom inset. The surface that fills it is the band's own

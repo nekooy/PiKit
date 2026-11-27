@@ -214,8 +214,9 @@ The architecture is two levels, and the page owns the lower one:
   is load-bearing: `glassPanel` with no material draws the blurred backdrop alone,
   which over an empty page is the page itself, and `puredThinGlass` measured rgb(230)
   on this app's rgb(240) empty page — a hole rather than an object — where the popup
-  material measures rgb(249). The drawer's settings disc uses Miuix's
-  `GlassShadows.Float`; the chat page's smaller capsules keep the chip shadow (§13).
+  material measures rgb(249). Every floating control, including the drawer's mode
+  switch, settings disc and heading discs, uses the same `PiGlass.floatingShadow`;
+  Miuix's `Float` is the 24-unit panel halo and is not a second chip shadow (§13).
 
 **The red lines** — each is a crash or a visible defect, not a taste:
 
@@ -286,13 +287,15 @@ ControlChip(
   drawer share this host so a drawer menu is above the translated chat card too.
   Do not draw an unhosted menu in place: a list item offers unbounded height.
 - **Point and row context menus** use `Auto`: Miuix's logical-end fit against safe
-  window bounds, and the library's `GlassPopup` opening. A 15%-wide, 0.2-height capsule
-  at the row's end edge grows into the settled panel on `GlassMotion.popupMorph`;
-  the rows arrive on the 200 ms fade and clear a 40 px blur. Closing runs the faster
-  `popupExit` spring so the silhouette is gone before the row fade ends, and the exit
-  has no blur. Geometry is read in the panel's graphics layer and layout, not in row
-  measurement or composition. History snapshots the inset row bounds on hold;
-  transcript menus keep their press-point anchor.
+  window bounds. The panel comes in at 96% of its settled size, growing 4% from the
+  anchor's corner while it rises the last 6dp and its rows fade in; the opening's
+  40 px blur clears on the same 200 ms. Closing runs the faster `popupExit` spring so
+  the silhouette is gone before the row fade ends, and the exit has no blur. A
+  `GlassPopup`-style 15%-wide capsule was measured here and rejected: with a
+  press-point anchor its first frame is a 39dp thumbnail of the rows under a 40 px
+  blur, not a control-sized menu. Geometry is read in the panel's graphics layer and
+  layout, not in row measurement or composition. History snapshots the inset row
+  bounds on hold; transcript menus keep their press-point anchor.
 - **Composer menus** use `Above`: they grow from the measured trigger and settle above
   it, 8dp clear of it and aligned at logical start. The scroll viewport is bounded to
   the available area above the trigger, not the space below it behind the IME. Closing
@@ -348,9 +351,11 @@ language row's arc reads as no motion at all. `OverlayDropdownPreference` is ref
 **The drawer foot and heading are glass too, and they own their layer.** The drawer is a
 panel rather than a page, so `SessionsScreen` creates its own backdrop with
 `rememberPiBackdrop()` and paints the panel's `background` as the base; the mode switch is
-Miuix's `GlassSegmentedTabRow`, the settings disc is a `GlassIconButton` with
-`GlassShadows.Float`, and the heading's selection controls are `GlassIconButton`s
-sized 40dp — all of them sample that layer and all of them sit outside it as siblings, the
+Miuix's `GlassSegmentedTabRow` with `material = PiGlass.material()` and
+`shadow = PiGlass.floatingShadow`, the settings disc is a `GlassIconButton` with the same
+pair, and the heading's selection controls are `GlassIconButton`s sized 40dp — all of
+them sample that layer, use the one floating-control material and shadow, and sit
+outside it as siblings, the
 heading's row repeating the panel's insets so the discs land on the same band the plain
 `IconButton`s occupied. The heading itself is the pixel wordmark
 (`R.drawable.ic_pi_wordmark`, 26dp), not the app's name in type: the drawer is the screen

@@ -140,6 +140,17 @@ fun PiModeSwitch(
             backdrop = backdrop,
             modifier = modifier.width(glassWidth),
             height = MODE_SWITCH_HEIGHT,
+            // The same body as every other floating control: the library's segmented
+            // row defaults to `puredThinGlass`, whose light third layer is 40% white
+            // against the 60% the rest of the app's capsules, chips and discs use.
+            // Measured side by side on the drawer's #F7F7F7 panel, the thin track sat
+            // at rgb(237) against the settings disc's rgb(251): the switch read as a
+            // control of a second, weaker material in the same footer.
+            material = PiGlass.material(),
+            // And the same small floating shadow as `PiGlass.panel`; the library's
+            // `Float` is the 24-unit panel halo and would put a second shadow family
+            // beside the one the chat page's capsules wear.
+            shadow = PiGlass.floatingShadow,
             // The app's mode switch keeps the accented thumb it has always drawn:
             // the library's default segmented style is a neutral grey wash, and the
             // two launch modes are a choice the page says in the accent everywhere

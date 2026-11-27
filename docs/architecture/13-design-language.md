@@ -452,20 +452,21 @@ Two row rules are behaviour rather than taste:
   because pinning, deleting, or reloading can move or dispose the lazy item during exit.
 
   Point and row context menus keep Miuix's logical-end fit against the safe window.
-  `Auto` uses the library's `GlassPopup` opening: a capsule at 15% of the settled
-  width and a 0.2 height-to-width ratio grows out of the row's end edge on
-  `GlassMotion.popupMorph`, while the rows arrive on the 200 ms fade and clear a
-  40 px blur. The panel's size, its aspect ratio and the rows are three separate
-  animations, which is what makes the opening read as a panel pulled out of the row
-  rather than a rectangle scaling up.
+  `Auto` brings the panel in at 96% of its settled size, growing the last 4% from the
+  anchor's corner while it rises 6dp and its 200 ms row fade and 40 px opening blur
+  run. Miuix's `GlassPopup` grows a 15%-wide, 0.2-ratio capsule, and that is the right
+  gesture for a menu anchored to a control; measured at a press point on the 720px
+  emulator, its first frame is a 39dp capsule holding a 0.15-scaled five-row menu
+  under the 40 px blur — a thumbnail of text that reads as a broken preview, not as
+  the menu. The 4% grow and 6dp rise keep the direction without drawing that frame.
 
-  An earlier version of this reveal used the same entry spring on exit and blurred
-  the departure too. That left the rows gone after their 150 ms fade while an empty,
-  smeared shell kept shrinking on a roughly 300 ms spring. The exit now runs
-  `GlassMotion.popupExit` (0.95 damping, 0.2 response) and sets its blur to zero, so
-  the silhouette is gone before the row fade finishes. The same transition state
-  reverses an interrupted opening or closing in place; the menu is non-interactive
-  from dismissal, while its content and scroll offset stay in the exit image.
+  An earlier version used a size ramp on exit and blurred the departure too. That left
+  the rows gone after their 150 ms fade while an empty, smeared shell kept shrinking on
+  a roughly 300 ms spring. The exit now runs `GlassMotion.popupExit` (0.95 damping,
+  0.2 response) and sets its blur to zero, so the silhouette is gone before the row
+  fade finishes. The same transition state reverses an interrupted opening or closing
+  in place; the menu is non-interactive from dismissal, while its content and scroll
+  offset stay in the exit image.
 
   A context menu offers actions at a target; a value selector or an icon morph needs
   to return to the actual control, so the dropdown arc and the button morph keep
@@ -708,10 +709,13 @@ backdrop; `SessionsScreen` now creates one with `rememberPiBackdrop()` over the 
 `background`, records its heading, search field and list into it, and keeps both controls
 outside the layer as siblings. The mode switch is Miuix's `GlassSegmentedTabRow` (the
 library owns the glass track, the sliding indicator and the drag) and the settings disc
-is a `GlassIconButton` with the library's glass `SettingsOutline` and `GlassShadows.Float`.
-The settings control used to be an opaque `surfaceContainer` pill with a word; it is a
-disc now, since the mode switch beside it already names the only other thing the footer
-does.
+is a `GlassIconButton` with the library's glass `SettingsOutline`. Both take
+`PiGlass.material()` and `PiGlass.floatingShadow`: the segmented row's default track is
+`puredThinGlass`, whose light third layer is 40% white against the 60% every other
+floating control uses, and measured side by side on the drawer panel the track sat at
+rgb(237) while the settings disc was rgb(251) — two materials in one footer. The
+settings control used to be an opaque `surfaceContainer` pill with a word; it is a disc
+now, since the mode switch beside it already names the only other thing the footer does.
 
 **A bar with no bar in it.** The reference drawing the page follows has no strip across
 the top: the content scrolls *under* the marks, fades out as it reaches them, and the
@@ -847,8 +851,13 @@ Two consequences of that order are worth naming. The card's corner is set on its
 radius there would cut the screen's own corners. The card carries a shadow, but not as
 a `graphicsLayer` elevation: that shadow is directional (light from the top) and would
 be deeper below the card than above it. It is a zero-offset `dropShadow` on a sibling
-that repeats the card's translation and scale, so the halo at the seam is symmetric,
-and it fades with the drawer's progress so the page at rest has no edge to lift from.
+that repeats the card's translation and scale, so the halo at the seam is symmetric.
+The shadow is either off (at rest, where the page is the window and has no edge to lift
+from) or at its full depth; fading it with progress kept the seam flat for most of the
+drag and made the halo pop out only in the last frames. What changes instead is the
+corner: its radius is read from the drawer's progress at draw time and grows from zero
+to 40dp, so the first pixel of a drag does not cut 80px wedges out of the screen's
+corners for the shadow to outline.
 
 **The corner is the page's, not a card's.** It was 24dp — `PiCorner.popup`, the menu
 panel's figure — and a window cut with a panel's corner reads as a small object's radius

@@ -136,7 +136,6 @@ import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.icon.extended.Unpin
 import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
-import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
@@ -2041,10 +2040,10 @@ private fun SettingsDisc(
         backdrop = backdrop,
         material = PiGlass.material(),
         size = 42.dp,
-        // A disc at the drawer's foot is the library's floating-control scale, not a
-        // 32dp chip: Miuix's own `Float` shadow gives the near-white body an edge
-        // against the drawer's `#F7F7F7` panel where the chip-sized one disappeared.
-        shadow = GlassShadows.Float,
+        // The same small floating shadow as every `PiGlass.panel` capsule. The
+        // library's `Float` is the 24-unit panel halo, and on a 42dp disc it reads as
+        // a second, darker object beside the chat page's controls.
+        shadow = PiGlass.floatingShadow,
     ) {
         Icon(
             imageVector = MiuixIcons.Glass.SettingsOutline,
@@ -2086,9 +2085,8 @@ private fun DrawerActionButton(
         backdrop = backdrop,
         material = PiGlass.material(),
         size = DRAWER_ACTION_SIZE,
-        // The drawer's panel is `#F7F7F7`; the chip-sized shadow disappears on it,
-        // which is why the settings disc at the foot uses the library's Float too.
-        shadow = GlassShadows.Float,
+        // One shadow family with the settings disc and the chat page's capsules.
+        shadow = PiGlass.floatingShadow,
     ) {
         Icon(
             imageVector = glyph,

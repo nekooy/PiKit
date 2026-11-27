@@ -7,7 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pi.kit.mob.ui.kit.anchorCopyMotion
-import pi.kit.mob.ui.kit.contextMenuRevealFrame
+import pi.kit.mob.ui.kit.popupRevealBounds
 import pi.kit.mob.ui.kit.menuSettleTrigger
 import pi.kit.mob.ui.kit.placeContextMenu
 import pi.kit.mob.ui.kit.placeUpwardMenu
@@ -62,18 +62,18 @@ class PopupPlacementTest {
     }
 
     @Test
-    fun aContextMenuPopsOutOfItsAnchorEdge() {
+    fun aContextMenuRisesIntoPlaceAtItsSettledSize() {
         val row = Rect(100f, 900f, 820f, 1010f)
         val settled = placeContextMenu(row, menu, safe, margin, LayoutDirection.Ltr)
-        val start = contextMenuRevealFrame(settled, menu, 0f, LayoutDirection.Ltr, alignTop = true)
-        assertEquals("the end edge stays put", settled.right, start.right, 1e-4f)
-        assertEquals("the top edge stays put", settled.top, start.top, 1e-4f)
-        assertEquals("it starts at the library's 15% width", settled.width * 0.15f, start.width, 1e-4f)
-        assertTrue("and much flatter than it settles", start.height < settled.height * 0.3f)
-        assertEquals(settled, contextMenuRevealFrame(settled, menu, 1f, LayoutDirection.Ltr, alignTop = true))
-        val rtl = placeContextMenu(row, menu, safe, margin, LayoutDirection.Rtl)
-        val rtlStart = contextMenuRevealFrame(rtl, menu, 0f, LayoutDirection.Rtl, alignTop = true)
-        assertEquals("in RTL the start edge stays put", rtl.left, rtlStart.left, 1e-4f)
+        val start = popupRevealBounds(settled, row, safe, travel = 6f, progress = 0f)
+        assertEquals("the panel never changes width", settled.width, start.width, 1e-4f)
+        assertEquals("nor height", settled.height, start.height, 1e-4f)
+        assertEquals("it starts above its place for a menu below the finger", settled.top - 6f, start.top, 1e-4f)
+        assertEquals(settled, popupRevealBounds(settled, row, safe, travel = 6f, progress = 1f))
+        val bottomRow = Rect(100f, 2160f, 1020f, 2270f)
+        val settledAbove = placeContextMenu(bottomRow, menu, safe, margin, LayoutDirection.Ltr)
+        val aboveStart = popupRevealBounds(settledAbove, bottomRow, safe, travel = 6f, progress = 0f)
+        assertEquals("a menu above the finger starts below and rises", settledAbove.top + 6f, aboveStart.top, 1e-4f)
     }
 
     @Test
