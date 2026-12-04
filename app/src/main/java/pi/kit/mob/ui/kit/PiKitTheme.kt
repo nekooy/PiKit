@@ -498,11 +498,9 @@ object PiGlass {
      *
      * The fallback is the old opaque fill clipped to [shape], so every call site keeps a
      * visible control on hardware without the shader. The stroke is the OS4 bloom edge
-     * at the small radius, picked for the theme the same way Miuix's own buttons do.
-     * The shadow is the library's own and this panel states none: `glassPanel` draws
-     * `GlassShadows.Regular` under the shape, which is the value Miuix documents for
-     * the surface (v0.9.5-rc04). The app used to pass a smaller shadow of its own here;
-     * see §13 for why that is gone.
+     * at the small radius, picked for the theme the same way Miuix's own buttons do. No
+     * shadow is drawn: a glass control is the page's own blurred body behind a bloom
+     * stroke, and the stroke is the whole edge (§13).
      */
     @Composable
     fun panel(
@@ -529,6 +527,15 @@ object PiGlass {
                 light = GlassEdgeStrokes.SmallLight,
                 dark = GlassEdgeStrokes.SmallDark,
             ),
+            // **No shadow.** A glass control is the page's own blurred body behind a
+            // bloom stroke, and a drop shadow under it reads as a grey smudge around the
+            // object rather than as depth: the bar's `Regular` pill shadow (5% black,
+            // 64 units, 2 below) haloes a 44dp disc, and the small floating one this
+            // panel used to pass (4%, 10 units) put the same smudge under every chip
+            // and capsule. Every glass button in the app — the bar's, the chat header's,
+            // the composer's chips and send disc, the drawer's discs and mode switch —
+            // therefore states `null`, and so does every surface cut from this panel.
+            shadow = null,
             fallback = Modifier.clip(shape).background(fill()),
         )
     }
