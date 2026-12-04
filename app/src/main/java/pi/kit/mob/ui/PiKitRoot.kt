@@ -52,11 +52,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.layout
@@ -97,6 +97,7 @@ import pi.kit.mob.ui.kit.PiCorner
 import pi.kit.mob.ui.kit.PiDialogAnswers
 import pi.kit.mob.ui.kit.PiMotion
 import pi.kit.mob.ui.kit.PiToastProvider
+import pi.kit.mob.ui.kit.rememberLastPresent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -454,9 +455,9 @@ private fun RootContent(
         // `padding` is empty now that the root has no bar, and what is left of this
         // block is the keyboard floor the chat page still relies on.
         //
-        // The modifiers are on the crossfade itself and there is no wrapper `Box`:
-        // the scaffold already paints `surface`, and a `Box` around a single child
-        // that paints the same colour again was a third copy of one background.
+        // The modifiers are on the crossfade itself; the `Box` around it paints nothing
+        // (the scaffold already paints `surface`) and is the node `imePaddingFloor`
+        // measures inside, one level above the pages that read the inset.
         //
         // The keyboard padding is `imePaddingFloor`, not `imePadding`: the platform's
         // inset animation ends in steps too fine to see — a close measured on the
@@ -481,8 +482,8 @@ private fun RootContent(
         // A page that arrives has to be seen arriving. A cross-fade alone reads as a
         // redraw rather than as a move — the settings stack has slid its pages since it
         // existed, and the three pages reached from the chat bar did not, which is what
-        // made "tap terminal" feel like a flicker. The incoming page now travels a tenth
-        // of the width while it fades in, from the trailing edge on the way in and from
+        // made "tap terminal" feel like a flicker. The incoming page now travels 12% of
+        // the width while it fades in, from the trailing edge on the way in and from
         // the leading edge on the way back, and the outgoing one fades under it.
         AnimatedContent(
             targetState = destination,
@@ -521,7 +522,13 @@ private fun RootContent(
                     onOpenTerminal = { destination = Destination.Terminal },
                     onOpenFiles = { destination = Destination.Files },
                     onOpenSettings = {
-                        drawer.snapTo(open = true)
+                        // Settled, not snapped. The foot's settings disc answers from the moment
+                        // the drawer is open, which is before its spring has finished, so a tap
+                        // that lands during the open used to jump the panel — and the chat card
+                        // with it — the rest of the way in one frame, under a page that was
+                        // already fading out. The settle runs on the root scope, so it outlives
+                        // the page swap exactly as the close does.
+                        drawer.settleTo(open = true, velocity = 0f, scope = scope)
                         destination = Destination.Settings
                     },
                 )
@@ -590,8 +597,7 @@ private fun RootContent(
     // gone — Miuix's window animates out through `show`, so the exit ran over an empty
     // panel and the host's own `onDismissFinished` never fired. The last value is
     // therefore kept and `show` is what the answer changes.
-    var shownDialog by remember { mutableStateOf(pendingDialog) }
-    if (pendingDialog != null) shownDialog = pendingDialog
+    val shownDialog = rememberLastPresent(pendingDialog)
     val dialog = shownDialog
     if (dialog != null) {
         PiDialogHost(
@@ -865,7 +871,10 @@ private fun InstallProgress(text: pi.kit.mob.locales.Strings, fraction: Float, m
     // per-frame, and a spinner next to a real percentage reads as two competing
     // progress indicators.
     val transition = rememberInfiniteTransition(label = "setup")
-    val pulse by transition.animateFloat(
+    // Kept as a `State` and read in the layer below: unwrapping it here would recompose the
+    // whole screen — the surface, the scrolling column, both texts and the bar — on every frame
+    // of a 1.6 s breath, for the minute or two a cold install takes.
+    val pulse = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -917,7 +926,7 @@ private fun InstallProgress(text: pi.kit.mob.locales.Strings, fraction: Float, m
                         .height(SETUP_WORDMARK_WIDTH / WORDMARK_ASPECT)
                         // A slow breath between 88% and 100% opacity. Enough to say
                         // "working" without pulling the eye off the number.
-                        .alpha(0.88f + pulse * 0.12f),
+                        .graphicsLayer { alpha = 0.88f + pulse.value * 0.12f },
                 )
 
                 Spacer(Modifier.height(28.dp))

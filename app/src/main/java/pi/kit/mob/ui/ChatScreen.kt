@@ -13,6 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -1095,6 +1097,7 @@ internal fun ChatScreen(
                 transcriptPlaced = composer.transcriptPlaced,
                 follow = follow,
                 programmatic = programmatic,
+                pictureViewerUp = viewerUp,
                 expandedTurns = expandedTurns,
                 onToggleTurn = { turn ->
                     expandedTurns = if (turn in expandedTurns) {
@@ -1648,6 +1651,15 @@ private fun ChatPage(
     onOpenWorkspacePicker: () -> Unit,
     onSend: () -> Unit,
     /**
+     * Whether a prompt's picture is open full screen over this page.
+     *
+     * The viewer is a modal window, so the reader cannot scroll the transcript — but the follow
+     * rule still moves it when an answer grows past the viewport, and the tile whose rectangle
+     * the exit flight was measured from then moves with it. The page stands still while a
+     * picture is up, so the flight lands on the tile that is there.
+     */
+    pictureViewerUp: Boolean = false,
+    /**
      * The page's own windows — the workspace-switch question, the shell and extras
      * sheets, the picture viewer and the folder picker.
      *
@@ -1751,7 +1763,7 @@ private fun ChatPage(
         state.composerFacts()
     }
 
-    FollowTranscriptEnd(listState, follow, programmatic, hasMessages = cards.isNotEmpty())
+    FollowTranscriptEnd(listState, follow, programmatic, hasMessages = cards.isNotEmpty() && !pictureViewerUp)
 
     // One scroll position belongs to one conversation.
     //
@@ -2308,10 +2320,17 @@ private fun ChatPage(
                     // navigation strip and ignores the IME until the drawer closes.
                     .bandBottom(imeInsets, barInsets, liftByIme = !historyOpen),
             ) {
-            val failure = (agent as? AgentStatus.Failed)?.message
-            val lastError = if (failure == null) state.lastError else null
+            // The notices are driven by the **live** flags and drawn from the last value each
+            // had, so an exit plays over the strip the reader was looking at. Reading the
+            // nullable straight into the body emptied it on the first frame of the exit, which
+            // is the same defect a window has when it is composed inside `if (x != null)`.
+            val failureNow = (agent as? AgentStatus.Failed)?.message
+            val lastErrorNow = if (failureNow == null) state.lastError else null
+            val failure = rememberLastPresent(failureNow)
+            val lastError = rememberLastPresent(lastErrorNow)
+            val noticeShown = rememberLastPresent(notice)
             AnimatedVisibility(
-                visible = failure != null,
+                visible = failureNow != null,
                 enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
                     fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
                 exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.2f)) +
@@ -2343,7 +2362,7 @@ private fun ChatPage(
                 }
             }
             AnimatedVisibility(
-                visible = lastError != null,
+                visible = lastErrorNow != null,
                 enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
                     fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
                 exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.2f)) +
@@ -2372,7 +2391,7 @@ private fun ChatPage(
                     fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)),
                 label = "composerNotice",
             ) {
-                notice?.let { message ->
+                noticeShown?.let { message ->
                     // The composer's own warnings — an image a text-only model will drop, a
                     // pick over the cap — are not failures: the accent tone rather than the
                     // error one, which is what stops a warning and a failure from training
@@ -2553,9 +2572,7 @@ private fun ChatPage(
         // The subject is held through the exit: `show` follows `sourceFor`, but the content
         // reads the last non-null value, or dismissing clears the one thing the leaving sheet
         // draws and its 200 ms exit plays over an empty panel (docs/UI.md, *Dialogs, sheets*).
-        var sourceShown by remember { mutableStateOf<ChatItem?>(null) }
-        if (sourceFor != null) sourceShown = sourceFor
-        val sourceItem = sourceShown
+        val sourceItem = rememberLastPresent(sourceFor)
         PiSheet(
             show = sourceFor != null,
             title = text.chat.selectText,
@@ -6104,11 +6121,24 @@ private fun ContextRing(
     onClick: () -> Unit,
 ) {
     val track = MiuixTheme.colorScheme.outline
-    val fill = if (percent >= RING_TENSE_PERCENT) {
-        PiTone.error()
-    } else {
-        MiuixTheme.colorScheme.primary
-    }
+    // A meter that jumps is a reading the eye cannot tell from a redraw. The sweep settles on
+    // the library's critically damped spring and the ink changes on its own colour spec; both
+    // are read in the draw below, so a token that moves the number costs one redraw and no
+    // recomposition of the composer's row.
+    val sweep = animateFloatAsState(
+        targetValue = percent.coerceIn(0, 100) / 100f,
+        animationSpec = GlassMotion.springOf(damping = 1f, response = 0.3f),
+        label = "contextRingSweep",
+    )
+    val ink = animateColorAsState(
+        targetValue = if (percent >= RING_TENSE_PERCENT) {
+            PiTone.error()
+        } else {
+            MiuixTheme.colorScheme.primary
+        },
+        animationSpec = GlassMotion.navContent(),
+        label = "contextRingInk",
+    )
     Box(
         modifier = Modifier
             .size(RING_TOUCH)
@@ -6134,11 +6164,12 @@ private fun ContextRing(
                 size = arcSize,
                 style = Stroke(width = stroke),
             )
-            if (percent > 0) {
+            val share = sweep.value
+            if (share > 0f) {
                 drawArc(
-                    color = fill,
+                    color = ink.value,
                     startAngle = RING_START_ANGLE,
-                    sweepAngle = 360f * percent / 100f,
+                    sweepAngle = 360f * share,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,

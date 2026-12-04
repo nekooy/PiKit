@@ -7,6 +7,12 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -111,6 +119,7 @@ import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Send
 import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.icon.glass.Layers
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Pinch-to-zoom bounds, in sp. */
@@ -626,54 +635,59 @@ private fun TerminalSessionMenu(
     // absorbs a tap while it animates out, so a tap aimed at the page underneath a
     // leaving menu cannot be eaten by one of its rows.
     sessions.forEach { entry ->
-        PiMenuRow(
-            title = entry.displayTitle,
-            summary = if (entry.running) {
-                null
-            } else {
-                text.terminal.exited(entry.exitStatus)
-            },
-            // The shell on screen is one of a set, so the row is selectable rather
-            // than merely clickable: the radio mark beside it is then decoration for
-            // the state a screen reader already reports. `selected` is also what
-            // colours the title, so the tick, the title beside it and the "selected" a
-            // screen reader says are one answer rather than three.
-            selected = entry.id == current?.id,
-            startAction = {
-                RadioButton(selected = entry.id == current?.id, onClick = null)
-            },
-            trailing = {
-                // The menu stays open: closing the shells is a thing a user may
-                // be doing to several of them at once.
-                //
-                // Tapping this does not also switch to the row it is in,
-                // because the button's own pointer input consumes the down
-                // first — which is what keeps a close from selecting the shell
-                // it has just closed.
-                //
-                // The mark is `Delete` at 18dp in the summary ink: the action ends a
-                // shell for good, so it wears the glyph the app already puts on that,
-                // and a fine muted mark lets the tick and the accent title carry the
-                // row's state instead of competing with them. The tap box stays
-                // 28dp — the mark shrank, the target did not.
-                IconButton(
-                    onClick = { manager.close(entry.id) },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Delete,
-                        contentDescription = text.terminal
-                            .closeSession(entry.displayTitle),
-                        modifier = Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            },
-            onClick = {
-                onPicked()
-                manager.select(entry.id)
-            },
-        )
+        // Keyed by the shell: closing one moves every row below it up by a slot, and without
+        // a key Compose reuses the composition — so the row that held the closed shell draws
+        // the next one, and its radio animates from the closed shell's answer to this one's.
+        key(entry.id) {
+            PiMenuRow(
+                title = entry.displayTitle,
+                summary = if (entry.running) {
+                    null
+                } else {
+                    text.terminal.exited(entry.exitStatus)
+                },
+                // The shell on screen is one of a set, so the row is selectable rather
+                // than merely clickable: the radio mark beside it is then decoration for
+                // the state a screen reader already reports. `selected` is also what
+                // colours the title, so the tick, the title beside it and the "selected" a
+                // screen reader says are one answer rather than three.
+                selected = entry.id == current?.id,
+                startAction = {
+                    RadioButton(selected = entry.id == current?.id, onClick = null)
+                },
+                trailing = {
+                    // The menu stays open: closing the shells is a thing a user may
+                    // be doing to several of them at once.
+                    //
+                    // Tapping this does not also switch to the row it is in,
+                    // because the button's own pointer input consumes the down
+                    // first — which is what keeps a close from selecting the shell
+                    // it has just closed.
+                    //
+                    // The mark is `Delete` at 18dp in the summary ink: the action ends a
+                    // shell for good, so it wears the glyph the app already puts on that,
+                    // and a fine muted mark lets the tick and the accent title carry the
+                    // row's state instead of competing with them. The tap box stays
+                    // 28dp — the mark shrank, the target did not.
+                    IconButton(
+                        onClick = { manager.close(entry.id) },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Delete,
+                            contentDescription = text.terminal
+                                .closeSession(entry.displayTitle),
+                            modifier = Modifier.size(18.dp),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                },
+                onClick = {
+                    onPicked()
+                    manager.select(entry.id)
+                },
+            )
+        }
     }
 
     // The roster's one page-level action, as a row of its own — a menu has no
@@ -885,7 +899,19 @@ private fun ExtraKeysRow(
                 bottom = BAR_PADDING + inset,
             ),
     ) {
-        if (keyboardPanel) {
+        // The panel is a region that changes height, so it moves on the library's critically
+        // damped spring rather than appearing in one frame: the terminal's own rectangle used
+        // to jump by the panel's ~200dp, and the PTY was resized 90 ms later, so for that window
+        // the emulator painted its old row count into the shorter view. `ViewSizeApplier`'s
+        // debounce absorbs the per-frame layouts, so the PTY is still resized once.
+        AnimatedVisibility(
+            visible = keyboardPanel,
+            enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
+                fadeIn(animationSpec = GlassMotion.fadeIn()),
+            exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
+                fadeOut(animationSpec = GlassMotion.fadeOut()),
+            label = "pcKeyboard",
+        ) {
             PcKeyboard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -991,8 +1017,13 @@ private fun ExtraKeysRow(
                         spoken = text.terminal.scrollToggleHint,
                         // The one key whose *state* is visible: the accent while
                         // following, the error ink while paused, so it reads as a mode
-                        // rather than as a button.
-                        labelColor = if (autoScroll) TERMINAL_ACCENT else TERMINAL_ERROR,
+                        // rather than as a button. The two cross-fade on the library's
+                        // colour spec rather than cutting.
+                        labelColor = animateColorAsState(
+                            targetValue = if (autoScroll) TERMINAL_ACCENT else TERMINAL_ERROR,
+                            animationSpec = GlassMotion.navContent(),
+                            label = "followKeyInk",
+                        ).value,
                         onClick = {
                             // A mode rather than a key: following stays off until it is
                             // turned back on, and `!autoScroll` is the value applied.
@@ -1175,11 +1206,24 @@ private fun BarAction(
     active: Boolean = false,
     onClick: () -> Unit,
 ) {
+    // A control that swaps two states cross-fades (docs/UI.md, *Motion*); these three
+    // terminal controls were the only ones in the app that cut. The fill is read in the
+    // draw, so the blend costs a redraw and no recomposition.
+    val fill = animateColorAsState(
+        targetValue = if (active) TERMINAL_ACCENT else TERMINAL_ACTION,
+        animationSpec = GlassMotion.navContent(),
+        label = "barActionFill",
+    )
+    val ink = animateColorAsState(
+        targetValue = if (active) TERMINAL_BACKGROUND else TERMINAL_KEY_INK,
+        animationSpec = GlassMotion.navContent(),
+        label = "barActionInk",
+    )
     Box(
         modifier = modifier
             .size(BAR_ACTION_SIZE)
             .clip(CircleShape)
-            .background(if (active) TERMINAL_ACCENT else TERMINAL_ACTION)
+            .drawBehind { drawRect(fill.value) }
             .clickable(onClick = onClick)
             .clearAndSetSemantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -1187,7 +1231,7 @@ private fun BarAction(
         Icon(
             painter = painter,
             contentDescription = null,
-            tint = if (active) TERMINAL_BACKGROUND else TERMINAL_KEY_INK,
+            tint = ink.value,
             modifier = Modifier.size(BAR_ACTION_GLYPH),
         )
     }

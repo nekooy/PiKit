@@ -31,6 +31,14 @@ internal class ConversationDrawerState {
         private set
 
     val offset: Float get() = progress * width
+
+    /**
+     * Whether the drawer is drawn at all: committed open, or anywhere along its travel.
+     *
+     * A getter over [progress], so a **composition** read of it subscribes the reader to every
+     * frame of a drag — which is why no screen reads it: the page reads [open] and the layer
+     * blocks read `progress` in draw. It is here for the state machine's own tests.
+     */
     val visible: Boolean get() = open || progress > 0f
 
     private var motion: Long = 0L

@@ -468,6 +468,16 @@ Two row rules are behaviour rather than taste:
   in place; the menu is non-interactive from dismissal, while its content and scroll
   offset stay in the exit image.
 
+  A menu that grows out of its control carries the rows at the settled panel's size and
+  scales them into the frame, and **a scaled layer scales its clip with it**: clipping
+  the rows to the panel's own outline left the clip taller than the glass under them on
+  every frame before the last, and the rows past the frame's bottom edge were drawn on
+  the page — measured with the model menu, `deepseek-chat` sat under the panel for the
+  whole opening, and its text crossed the composer. The clip is now the frame, written
+  in the rows' own unscaled space (`frameClip`) and built in the layer block: a clip
+  built during measure is recorded once into the layer it clips, and the frame moves
+  on every frame of the morph.
+
   A context menu offers actions at a target; a value selector or an icon morph needs
   to return to the actual control, so the dropdown arc and the button morph keep
   their own motions rather than sharing this one.
@@ -1055,6 +1065,17 @@ on a critically damped spring, a quarter in and an eighth out. There is no app-l
 spring *scale*: the library's dialogs, sheets, switches, sliders and navigation bar
 carry their own animation, and a page that adds a spring of its own is a page that will
 move differently the next time the library does.
+
+Everything smaller is one of the library's published specs, named at the call site
+(`GlassMotion.springOf`, `fadeIn`/`fadeOut`, `navContent`, `navIndicator`,
+`scaleIn`/`scaleOut`). The three that were spelled out by hand and are now the
+library's: the picture viewer's chrome cross-fades (140 ms in and out against the
+library's 80/150), the terminal's state colours (a cut against `navContent`'s blend)
+and the mode switch's fallback thumb below API 33 (a 180 ms tween against the glass
+path's `navIndicator` spring). The drawer's rows keep the library's popup exit spring
+and now take their new places on a critically damped spring: with placement off, the
+rows below a removed conversation snapped up on the frame it was removed, and the
+fading title and its successor were drawn in one rectangle for the length of the exit.
 
 **Icons are Miuix's**, at the library's 24-unit weight and tinted by the component
 drawing them. The exceptions are four glyphs the reader chose at the size the app

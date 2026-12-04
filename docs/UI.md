@@ -181,6 +181,12 @@ that cut the last card in two (§13, *The window's last pixels*).
   recorded body, which is the only place where `PiSheet`/`PiConfirm`/`PiCustomDialog`
   can take the OS4 glass path without sampling their own layer. A window written after
   the call sees a null backdrop and silently becomes an opaque platform window.
+  **A window raised from inside a glass sheet or dialog is handed the page's backdrop
+  too** (`PiSheet` and `PiCustomDialog` provide it around their content): Miuix composes
+  that content in the root popup host, where the local would otherwise be null, so a
+  question, a crop stage or a new-folder dialog raised from a sheet was an opaque
+  platform window with the pre-OS4 exit tween. It samples the *page's* body layer, not
+  the sheet it came from, which is what keeps the first red line intact.
 - **Moving a window into the slot means moving it, not deleting it.** The one sweep
   that introduced `overlay` emptied six pages' slots instead of filling them —
   `AgentPage`, `MaintenancePage`, `PersonalizationPage`, `SearchPage` and both
@@ -300,6 +306,10 @@ ControlChip(
   it, 8dp clear of it and aligned at logical start. The scroll viewport is bounded to
   the available area above the trigger, not the space below it behind the IME. Closing
   panels keep drawing but release touch and accessibility immediately.
+  The rows are scaled into the growing frame and clipped to **it**: the panel's own
+  outline is scaled with them, so clipping to that outline left the rows past the
+  frame's bottom edge drawn on the page for the whole opening (measured with the model
+  menu: `deepseek-chat` under the glass until the last frame).
 - **Glass icon buttons** use `rememberPiGlassMenuAnchor` on the button,
   `piGlassMenuAnchor` on the button and `piGlassMenuAnchorContent` on its glyph, and hand
   the same glyph to the `PiPopupMenu` overload as `anchorContent`. The panel morphs out
@@ -662,11 +672,34 @@ rule (§7.3); its absence is a fix, not an omission.
 
 A content state change is its own vocabulary, and it comes from the library too:
 `GlassMotion.springOf(damping, response)` supplies the specs. A list item leaving uses
-the popup exit spring (`0.95/0.2`) with entry and placement off; a panel that changes
+the popup exit spring (`0.95/0.2`) and the rows below it take their new places on a
+critically damped spring (`1/0.2`) — **placement is on, entry is off**: with placement
+off the rows snap up on the frame the item is removed, and for the length of the exit
+the fading title and its successor are drawn in one rectangle. A panel that changes
 height uses a critically damped spring (`1/0.22`) so it never overshoots; a control
 that swaps two states cross-fades (`1/0.2`, the copy button's `GLYPH_SWAP`); small
-appearing controls use fade plus scale. A page does not write a raw `spring(...)` of
-its own.
+appearing controls use fade plus scale; an opacity is the library's own pair
+(`GlassMotion.fadeIn()` 80 ms, `fadeOut()` 150 ms, both linear) and a colour the
+library's `navContent()`; a segmented control's thumb is `navIndicator()`. A page does
+not write a raw `spring(...)` of its own, and a raw `tween(...)` is a decision that has
+to say what it is for (the setup screen's breath, the disclosure chevron's turn).
+
+**A scaled layer scales its clip.** A surface that is scaled into a frame — the morph
+menu's rows are the case — cannot be clipped with its own outline: the outline grows
+and shrinks with the layer, so on every frame before the last the clip is taller than
+the surface under it and the content past the frame's edge is drawn on the page. Clip
+to the *frame*, expressed in the layer's unscaled space (`frameClip` in
+`PiAnchoredMenu.kt`), and build that clip in the layer block rather than in measure.
+
+**An exit plays over what the reader was looking at.** A window, a notice or a panel
+whose body reads a nullable value that the dismissal has already cleared empties on the
+first frame of its exit. `rememberLastPresent` is the kit's one answer; the six
+hand-rolled copies of it were replaced in the same change that found them.
+
+**A streamed answer typesets its formulas before it publishes the blocks that hold
+them** (`rememberStableBlocks` → `MathCache.prefetchAndAwait`). A block composed while
+its formula is still queued draws the LaTeX source as text for the frames the worker
+takes, then re-flows the paragraph around the placeholder.
 
 ## The checkers that hold the line
 

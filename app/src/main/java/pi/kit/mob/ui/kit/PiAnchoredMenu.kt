@@ -34,11 +34,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.LayerOutsets
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,6 +56,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -161,6 +166,11 @@ internal fun BoxScope.PiAnchoredMenu(
     // copy's layer. Not snapshot state: a write during measure must not invalidate that
     // same pass; the copy's layer re-runs because it also reads the animation states.
     val travel = remember { TransformTravel() }
+    val settleTrigger = if (placement == PiPopupPlacement.FromAnchor) {
+        menuSettleTrigger(trigger, below)
+    } else {
+        trigger
+    }
     val copyRect = anchor.contentBounds.takeUnless { it.isEmpty } ?: trigger
     // One silhouette for the whole transition. The morph path starts as the trigger
     // itself, whose own surface already has the control's corner; the context path
@@ -207,48 +217,24 @@ internal fun BoxScope.PiAnchoredMenu(
             val safe = safeWindow.intersect(Rect(origin, Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())))
             val margin = sizing.safeMargin.toPx()
             val gap = 8.dp.toPx()
-            val maxWidth = minOf(sizing.maxWidth.roundToPx(), (safe.width - margin * 2).toInt())
-            // `below` is a bar's measured bottom in window coordinates. A bar button's
-            // menu hangs from the bar rather than overlapping its subtitle; the morph
-            // still starts at the button, only the settled rectangle moves down.
-            val settleTrigger = if (placement == PiPopupPlacement.FromAnchor) {
-                menuSettleTrigger(trigger, below)
-            } else {
-                trigger
-            }
-            val availableHeight = when (placement) {
-                PiPopupPlacement.Above -> upwardMenuMaxHeight(trigger, safe, margin, gap)
-                PiPopupPlacement.Auto ->
-                    (safe.bottom - margin - maxOf(safe.top, minOf(safe.top + margin, trigger.top))).toInt()
-                PiPopupPlacement.FromAnchor ->
-                    (safe.bottom - margin - maxOf(safe.top, minOf(safe.top + margin, settleTrigger.top))).toInt()
-            }
-            val maxHeight = minOf(sizing.maxHeight.roundToPx(), availableHeight)
+            val maxWidth = menuMaxWidth(sizing, safe, margin)
+            val maxHeight = menuMaxHeight(placement, trigger, settleTrigger, safe, margin, gap, sizing)
             if (maxWidth <= 0 || maxHeight <= 0) {
                 return@Layout layout(constraints.maxWidth, constraints.maxHeight) {}
             }
-            val foreground = children[1].measure(
-                Constraints(
-                    minWidth = sizing.minWidth.roundToPx().coerceAtMost(maxWidth),
-                    maxWidth = maxWidth,
-                    maxHeight = maxHeight,
-                ),
+            val rowConstraints = Constraints(
+                minWidth = sizing.minWidth.roundToPx().coerceAtMost(maxWidth),
+                maxWidth = maxWidth,
+                maxHeight = maxHeight,
             )
-            val size = Size(foreground.width.toFloat(), foreground.height.toFloat())
-            // A context menu's settled rectangle also carries which horizontal edge
-            // stays put while the panel unfolds: the end edge for an LTR menu, and
-            // `alignTop` for the vertical one.
-            val contextPlacement = if (placement == PiPopupPlacement.Auto) {
-                contextMenuPlacement(settleTrigger, size, safe, margin, direction)
-            } else {
-                null
-            }
-            val settled = contextPlacement?.bounds ?: when (placement) {
-                PiPopupPlacement.Above -> placeUpwardMenu(trigger, size, safe, margin, gap, direction)
-                PiPopupPlacement.Auto, PiPopupPlacement.FromAnchor ->
-                    placeContextMenu(settleTrigger, size, safe, margin, direction)
-            }
             if (geometry == null || center == null) {
+                val foreground = children[1].measure(rowConstraints)
+                val size = Size(foreground.width.toFloat(), foreground.height.toFloat())
+                // A context menu's settled rectangle also carries which horizontal edge
+                // stays put while the panel unfolds: the end edge for an LTR menu, and
+                // `alignTop` for the vertical one.
+                val contextPlacement = contextMenuPlacement(trigger, size, safe, margin, direction)
+                val settled = contextPlacement.bounds
                 // The context menu is a nearly settled panel from its first visible
                 // frame: it grows 4%, rises 6dp from the anchor and fades in, with the
                 // opening's blur clearing over the same 200 ms. A 15% capsule ramp was
@@ -265,7 +251,7 @@ internal fun BoxScope.PiAnchoredMenu(
                 // through a ghost.
                 val grow = 0.96f + 0.04f * reveal
                 val originX = if (direction == LayoutDirection.Ltr) 1f else 0f
-                val originY = if (contextPlacement?.alignTop != false) 0f else 1f
+                val originY = if (contextPlacement.alignTop) 0f else 1f
                 val background = children[0].measure(
                     Constraints.fixed(
                         frame.width.roundToInt().coerceAtLeast(0),
@@ -286,6 +272,9 @@ internal fun BoxScope.PiAnchoredMenu(
                         scaleX = grow
                         scaleY = grow
                     }
+                    // Both layers carry the same scale about the same corner, so the
+                    // rows' own clip (in their unscaled space) lands on the surface's
+                    // silhouette exactly; nothing here needs a frame-sized node.
                     foreground.placeWithLayer(left, top) {
                         alpha = opacity.value.coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin(originX, originY)
@@ -304,11 +293,31 @@ internal fun BoxScope.PiAnchoredMenu(
                     }
                 }
             }
+            // The morph: the rows keep the settled panel's size and are scaled into the
+            // frame, which is the panel's silhouette on this frame.
+            val foreground = children[1].measure(rowConstraints)
+            val size = Size(foreground.width.toFloat(), foreground.height.toFloat())
+            val settled = settledMenuBounds(
+                placement = placement,
+                trigger = trigger,
+                settleTrigger = settleTrigger,
+                size = size,
+                safe = safe,
+                margin = margin,
+                gap = gap,
+                direction = direction,
+            )
             travel.centerX = settled.center.x
             travel.centerY = settled.center.y
             travel.width = size.width
             val frame = popupMorphBounds(trigger, settled, geometry.value, center.value)
-            val background = children[0].measure(Constraints.fixed(frame.width.roundToInt(), frame.height.roundToInt()))
+            val scale = if (size.width > 0f) frame.width / size.width else 1f
+            val background = children[0].measure(
+                Constraints.fixed(
+                    frame.width.roundToInt().coerceAtLeast(0),
+                    frame.height.roundToInt().coerceAtLeast(0),
+                ),
+            )
             layout(constraints.maxWidth, constraints.maxHeight) {
                 val localLeft = frame.left - origin.x
                 val localTop = frame.top - origin.y
@@ -320,7 +329,6 @@ internal fun BoxScope.PiAnchoredMenu(
                     translationX = localLeft - left
                     translationY = localTop - top
                 }
-                val scale = if (size.width > 0f) frame.width / size.width else 1f
                 foreground.placeWithLayer(left, top) {
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = scale
@@ -329,8 +337,16 @@ internal fun BoxScope.PiAnchoredMenu(
                     alpha = fraction
                     val blur = if (anchorContent != null) GlassMotion.TRANSFORM_BLUR_PX * (1f - fraction) else 0f
                     renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
+                    // The clip is the **frame**, written in the rows' own unscaled space: a
+                    // layer scales its clip with it, so the settled panel's own outline
+                    // (which is what `clip = true` with the panel's shape gave) is the
+                    // settled height scaled by the width's share of the travel — taller than
+                    // the frame on every frame before the last, and the rows past the
+                    // panel's bottom edge are drawn on the page below it. Measured on the
+                    // emulator with the model menu, where `deepseek-chat` sat under the
+                    // panel's bottom edge for the whole opening.
                     clip = true
-                    this.shape = shape
+                    this.shape = frameClip(frame, scale)
                 }
             }
         }
@@ -399,6 +415,23 @@ private fun popupProgressSpec(entering: Boolean): SpringSpec<Float> {
     )
 }
 
+/**
+ * The frame as a clip in the rows' own unscaled space.
+ *
+ * The rows' layer is scaled by [scale] about its top-left corner, so a rectangle `frame.height
+ * / scale` tall with corners `PiCorner.popup / scale` wide *is* the frame once the layer is
+ * drawn: the same silhouette the glass under it is measured at. The outline is built here, in
+ * the layer block, from the frame this frame's placement computed — a clip built during measure
+ * is recorded once into the layer it clips (AGENTS.md, *Things that will waste your time*).
+ */
+private fun frameClip(frame: Rect, scale: Float): Shape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val height = (frame.height / scale).coerceIn(0f, size.height)
+        val radius = with(density) { PiCorner.popup.toPx() } / scale
+        return Outline.Rounded(RoundRect(Rect(0f, 0f, size.width, height), CornerRadius(radius)))
+    }
+}
+
 /** Geometry written during measurement and read by the glyph copy's layer. */
 private class TransformTravel {
     var centerX: Float = 0f
@@ -450,6 +483,52 @@ private fun Modifier.retainedMenuScroll(scroll: ScrollState): Modifier = clearAn
 
 internal fun upwardMenuMaxHeight(trigger: Rect, safe: Rect, margin: Float, gap: Float): Int =
     (minOf(trigger.top - gap, safe.bottom - margin) - safe.top - margin).toInt().coerceAtLeast(0)
+
+/** The widest the panel may be: its own cap, or the safe area minus a margin on each side. */
+internal fun Density.menuMaxWidth(sizing: GlassPopupSizing, safe: Rect, margin: Float): Int =
+    minOf(sizing.maxWidth.roundToPx(), (safe.width - margin * 2).toInt())
+
+/**
+ * The tallest the panel's rows may be: its own cap, or the room on the side it opens to.
+ *
+ * `below` is a bar's measured bottom in window coordinates, carried by [settleTrigger]. A bar
+ * button's menu hangs from the bar rather than overlapping its subtitle; the morph still starts
+ * at the button, only the settled rectangle moves down.
+ */
+internal fun Density.menuMaxHeight(
+    placement: PiPopupPlacement,
+    trigger: Rect,
+    settleTrigger: Rect,
+    safe: Rect,
+    margin: Float,
+    gap: Float,
+    sizing: GlassPopupSizing,
+): Int {
+    val available = when (placement) {
+        PiPopupPlacement.Above -> upwardMenuMaxHeight(trigger, safe, margin, gap)
+        PiPopupPlacement.Auto ->
+            (safe.bottom - margin - maxOf(safe.top, minOf(safe.top + margin, trigger.top))).toInt()
+        PiPopupPlacement.FromAnchor ->
+            (safe.bottom - margin - maxOf(safe.top, minOf(safe.top + margin, settleTrigger.top))).toInt()
+    }
+    return minOf(sizing.maxHeight.roundToPx(), available)
+}
+
+/** Where a panel of [size] settles for its placement, in window coordinates. */
+internal fun settledMenuBounds(
+    placement: PiPopupPlacement,
+    trigger: Rect,
+    settleTrigger: Rect,
+    size: Size,
+    safe: Rect,
+    margin: Float,
+    gap: Float,
+    direction: LayoutDirection,
+): Rect = when (placement) {
+    PiPopupPlacement.Above -> placeUpwardMenu(trigger, size, safe, margin, gap, direction)
+    PiPopupPlacement.Auto, PiPopupPlacement.FromAnchor ->
+        placeContextMenu(settleTrigger, size, safe, margin, direction)
+}
 
 internal fun placeUpwardMenu(
     trigger: Rect,

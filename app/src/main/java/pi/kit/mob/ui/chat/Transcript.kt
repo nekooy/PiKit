@@ -1,5 +1,10 @@
 package pi.kit.mob.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
@@ -68,6 +73,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -554,82 +560,95 @@ internal fun ToolCallRow(item: ChatItem.Tool, text: Strings) {
             }
         }
 
-        if (expanded && !running) {
-            // A gap between the row and what it opened. The row's own padding put the
-            // chevron's underline almost on the panel's first line, so the panel
-            // read as part of the header rather than as the thing it revealed.
-            Spacer(Modifier.height(TOOL_PANEL_GAP))
+        // The panel opens on the same spring the reasoning block does. A disclosure's content is
+        // a panel that changes height, and this page has one rule for how that moves (docs/UI.md,
+        // *Motion*); the tool row was the one disclosure that cut. Driven by the flag rather than
+        // composed inside `if`, so the exit plays over the output the reader was reading.
+        AnimatedVisibility(
+            visible = expanded && !running,
+            enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.28f)) +
+                fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f)),
+            exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
+                fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.22f)),
+            label = "toolOutput",
+        ) {
+            Column {
+                // A gap between the row and what it opened. The row's own padding put the
+                // chevron's underline almost on the panel's first line, so the panel
+                // read as part of the header rather than as the thing it revealed.
+                Spacer(Modifier.height(TOOL_PANEL_GAP))
 
-            // The panel is the only filled surface a tool call has, so it says "this
-            // is the thing you opened" without decorating every closed row in the
-            // turn.
-            //
-            // `PiTone.inset()` rather than the palette's high surface step, which is
-            // what this was: in the dark scheme `surfaceContainerHigh` *is*
-            // `surfaceContainer` (#242424 both), so the panel had no fill of its own
-            // there — the output of a tool call ran straight into the card behind it
-            // and the only boundary left was the divider. The wash is a step in both
-            // schemes (#E6E6E6 on the white card, #3D3D3D on the dark one) because it
-            // is a contrast rather than a colour; see `PiTone.inset`'s KDoc.
-            Surface(
-                color = PiTone.inset(),
-                shape = rememberRowShape(),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp)) {
-                    if (summary.isNotBlank()) {
-                        Text(
-                            text = summary,
-                            style = MiuixTheme.textStyles.footnote1.copy(
-                                lineHeight = MONO_LINE_HEIGHT,
-                            ),
-                            fontFamily = FontFamily.Monospace,
-                            // Normal ink: this is the command that ran, which is the
-                            // one line of a tool call the reader came to read. The
-                            // #A2A2A2 the panel used to use put it *below* the 3:1
-                            // floor on the panel's own fill.
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
-                    if (item.output.isNotBlank()) {
-                        HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 2.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                // The panel is the only filled surface a tool call has, so it says "this
+                // is the thing you opened" without decorating every closed row in the
+                // turn.
+                //
+                // `PiTone.inset()` rather than the palette's high surface step, which is
+                // what this was: in the dark scheme `surfaceContainerHigh` *is*
+                // `surfaceContainer` (#242424 both), so the panel had no fill of its own
+                // there — the output of a tool call ran straight into the card behind it
+                // and the only boundary left was the divider. The wash is a step in both
+                // schemes (#E6E6E6 on the white card, #3D3D3D on the dark one) because it
+                // is a contrast rather than a colour; see `PiTone.inset`'s KDoc.
+                Surface(
+                    color = PiTone.inset(),
+                    shape = rememberRowShape(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp)) {
+                        if (summary.isNotBlank()) {
                             Text(
-                                text = text.chat.outputLines(lines),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            // The same copy control the meta row and a code block
-                            // use: one glyph set, one weight, one confirmation.
-                            CopyButton(
-                                onClick = { scope.launch { clipboard.setClipEntry(clipEntryFor(item.output)) } },
-                                contentDescription = text.chat.copyOutput,
-                            )
-                        }
-                        // Capped and scrollable: a tool that returns thousands
-                        // of lines must not push the rest of the conversation
-                        // off the screen. 240dp is about a third of the viewport —
-                        // the same reasoning as the reasoning panel's cap — and it
-                        // is the panel's *own* scroll, so the transcript underneath
-                        // keeps the gesture once this one is at its end.
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = TOOL_OUTPUT_MAX_HEIGHT)
-                                .verticalScroll(rememberScrollState()),
-                        ) {
-                            Text(
-                                text = item.output,
+                                text = summary,
                                 style = MiuixTheme.textStyles.footnote1.copy(
                                     lineHeight = MONO_LINE_HEIGHT,
                                 ),
                                 fontFamily = FontFamily.Monospace,
-                                // The tool's output is the answer the call produced,
-                                // not a caption on it: normal ink, for the reason the
-                                // summary above states.
+                                // Normal ink: this is the command that ran, which is the
+                                // one line of a tool call the reader came to read. The
+                                // #A2A2A2 the panel used to use put it *below* the 3:1
+                                // floor on the panel's own fill.
                                 color = MiuixTheme.colorScheme.onSurface,
                             )
+                        }
+                        if (item.output.isNotBlank()) {
+                            HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 2.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = text.chat.outputLines(lines),
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                // The same copy control the meta row and a code block
+                                // use: one glyph set, one weight, one confirmation.
+                                CopyButton(
+                                    onClick = { scope.launch { clipboard.setClipEntry(clipEntryFor(item.output)) } },
+                                    contentDescription = text.chat.copyOutput,
+                                )
+                            }
+                            // Capped and scrollable: a tool that returns thousands
+                            // of lines must not push the rest of the conversation
+                            // off the screen. 240dp is about a third of the viewport —
+                            // the same reasoning as the reasoning panel's cap — and it
+                            // is the panel's *own* scroll, so the transcript underneath
+                            // keeps the gesture once this one is at its end.
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = TOOL_OUTPUT_MAX_HEIGHT)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                Text(
+                                    text = item.output,
+                                    style = MiuixTheme.textStyles.footnote1.copy(
+                                        lineHeight = MONO_LINE_HEIGHT,
+                                    ),
+                                    fontFamily = FontFamily.Monospace,
+                                    // The tool's output is the answer the call produced,
+                                    // not a caption on it: normal ink, for the reason the
+                                    // summary above states.
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                     }
                 }

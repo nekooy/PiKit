@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -159,8 +160,16 @@ fun PiPage(
     // deltas it cannot leave the bar raised. A page whose body never travels behind the
     // bar (`contentScrollsUnderBar = false`) keeps the band off whatever the scroll
     // position says.
-    val barOverlapped = contentScrolled || (contentScrollsUnderBar && bodyOverscroll < -1f)
-    val bandAlpha by animateFloatAsState(
+    // Clamped to a Boolean inside `computedStateOf`: the overscroll report arrives on every
+    // frame of a drag and of the spring back, and reading the number here would recompose the
+    // whole page frame by frame for a value that is only compared with -1f.
+    val barOverlapped by remember(contentScrolled, contentScrollsUnderBar) {
+        computedStateOf { contentScrolled || (contentScrollsUnderBar && bodyOverscroll < -1f) }
+    }
+    // Kept as a `State` and read inside the library's own layer block, which is where
+    // `backgroundAlpha` is consumed: unwrapping it here recomposed the page and its bar on
+    // each frame of the band's fade for nothing.
+    val bandAlpha = animateFloatAsState(
         targetValue = if (contentScrollsUnderBar && barOverlapped) 1f else 0f,
         animationSpec = tween(durationMillis = BAND_FADE_MILLIS, easing = LinearEasing),
         label = "piPageBarBand",
@@ -203,7 +212,7 @@ fun PiPage(
                 progressiveBlur = contentScrollsUnderBar,
                 // The band's visibility, and now its only driver: the buttons no longer
                 // depend on it.
-                backgroundAlpha = { bandAlpha },
+                backgroundAlpha = { bandAlpha.value },
                 backdrop = pageBackdrop,
                 material = PiGlass.material(),
                 defaultWindowInsetsPadding = true,

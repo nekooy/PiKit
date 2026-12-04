@@ -39,17 +39,16 @@ package pi.kit.mob.ui.components
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import pi.kit.mob.R
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Icon
@@ -63,16 +62,11 @@ internal fun CopyButton(
     modifier: Modifier = Modifier,
 ) {
     var copied by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     IconButton(
         onClick = {
             onClick()
             copied = true
-            scope.launch {
-                delay(COPIED_MILLIS)
-                copied = false
-            }
         },
         // 28dp rather than the 40dp Miuix's IconButton defaults to: this sits in a row of 12sp
         // text, across a code block's header or a tool call's first line, and a full-size disc
@@ -104,6 +98,15 @@ internal fun CopyButton(
                 // own.
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+        }
+    }
+    // One timer per confirmation, restarted by the next tap: a job launched from the click
+    // was never cancelled, so a second tap a second later had its check glyph cleared by the
+    // first tap's timer 0.4 s in.
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(COPIED_MILLIS)
+            copied = false
         }
     }
 }

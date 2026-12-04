@@ -36,6 +36,9 @@
 package pi.kit.mob.ui.settings
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,12 +64,15 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -115,6 +121,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Clear
@@ -545,13 +552,20 @@ fun SettingsSwatch(
     enabled: Boolean = true,
 ) {
     val haptics = LocalPiHaptics.current
+    // The ring is the selection, and it arrives on the library's own colour spec rather than in
+    // one frame: a `Switch` or a `RadioButton` in the card beside it animates, and a swatch
+    // that cut was the only control in the row that did not. The value is read in the draw, so
+    // the fade costs a redraw and no recomposition.
+    val ring = animateColorAsState(
+        targetValue = if (selected) MiuixTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = GlassMotion.navContent(),
+        label = "swatchRing",
+    )
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                if (selected) MiuixTheme.colorScheme.primary else Color.Transparent,
-            )
+            .drawBehind { drawRect(ring.value) }
             // `selectable` rather than `clickable`: a set of colours is a radio group, so
             // the chosen state and the role are what a screen reader has to hear beside
             // the name. The circle already chosen changes nothing.
@@ -651,6 +665,40 @@ fun SettingsAction(
 }
 
 /**
+ * A row's action that becomes a spinner while it runs, **without moving the row**.
+ *
+ * Miuix measures a `BasicComponent`'s end slot first and hands the title and summary what
+ * is left, so a 20dp spinner where a 90dp button stood re-wrapped the summary — and a
+ * summary that wraps at one width and not at the other changes the row's height, which
+ * moves the card and every row under it, twice per run. The button keeps its place at
+ * zero alpha and stops taking taps, and the spinner cross-fades over it on the app's own
+ * swap spec (docs/UI.md, *Motion*: a control that swaps two states cross-fades).
+ */
+@Composable
+fun SettingsActionSlot(
+    running: Boolean,
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        SettingsAction(
+            text = text,
+            onClick = onClick,
+            enabled = !running,
+            modifier = Modifier.graphicsLayer { alpha = if (running) 0f else 1f },
+        )
+        Crossfade(
+            targetState = running,
+            animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+            label = "settingsActionSlot",
+        ) { busy ->
+            if (busy) SettingsWorking()
+        }
+    }
+}
+
+/**
  * One choice a [SettingsPickerSheet] offers.
  *
  * [description] is the line under the label, and it is optional: a picker of three
@@ -719,7 +767,14 @@ fun SettingsPickerSheet(
     // value-bound `TextField` with the opaque secondary fill was a solid grey bar pasted
     // on the material. The state-based field is also the API the library asks new fields
     // to start from.
-    val queryState = remember(show) { TextFieldState() }
+    // One state for the sheet's whole lifetime, emptied when it *opens*. Keyed on `show`, a
+    // dismissal made a fresh empty field, so the list under the leaving panel went from the
+    // three rows the reader had filtered to all thirty on the first frame of the exit — and
+    // the panel's height, which is the sheet's own travel distance, jumped with it.
+    val queryState = remember { TextFieldState() }
+    LaunchedEffect(show) {
+        if (show) queryState.setTextAndPlaceCursorAtEnd("")
+    }
     val needle = queryState.text.toString().trim()
     val shown = if (needle.isEmpty()) {
         options
@@ -819,6 +874,10 @@ fun SettingsPickerSheet(
                             // status bar, and a list taller than that is clipped rather than
                             // scrollable unless it scrolls itself.
                             .heightIn(max = PICKER_LIST_MAX)
+                            // A filter that takes thirty rows to three moves the panel's top
+                            // edge by a card's height; it settles on the library's critically
+                            // damped spring, like every other panel that changes height.
+                            .animateContentSize(GlassMotion.springOf(damping = 1f, response = 0.22f))
                             .verticalScroll(rememberScrollState()),
                     ) {
                         shown.forEach { option ->
@@ -938,4 +997,3 @@ fun SettingsButton(
 /** The spinner inside a busy [SettingsButton], and the gap between it and the label. */
 private val BUTTON_SPINNER_SIZE = 16.dp
 private val BUTTON_SPINNER_GAP = 8.dp
-

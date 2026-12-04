@@ -2,7 +2,7 @@ package pi.kit.mob.ui.kit
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -200,7 +200,15 @@ fun PiCustomDialog(
             onDismissRequest = onDismissRequest,
             onDismissFinished = onDismissFinished,
         ) {
-            CompositionLocalProvider(LocalPiGlassSurface provides true) {
+            CompositionLocalProvider(
+                LocalPiGlassSurface provides true,
+                // A window raised *from inside* this one reads the same page backdrop, so a
+                // question or a crop stage composed in a sheet's body is glass over the page
+                // rather than an opaque platform window with the pre-OS4 exit tween. Miuix
+                // composes that content in the root popup host, a sibling above this sheet, so
+                // it samples the page's body layer and never the sheet it was raised from.
+                LocalPiBackdrop provides backdrop,
+            ) {
                 content()
             }
         }
@@ -446,7 +454,12 @@ fun PiSheet(
             insideMargin = insideMargin,
             onDismissRequest = onDismiss,
         ) { innerPadding ->
-            CompositionLocalProvider(LocalPiGlassSurface provides true) {
+            CompositionLocalProvider(
+                LocalPiGlassSurface provides true,
+                // The same hand-down a glass dialog makes: a sheet's body can raise a
+                // question, and it is glass over the page rather than an opaque window.
+                LocalPiBackdrop provides backdrop,
+            ) {
                 // rc01's glass sheet puts the header over the body and hands the caller
                 // the measured header height as this inset. Ignoring it was the whole
                 // "title and content overlap" defect: the first line of every glass
@@ -634,23 +647,35 @@ fun PiToastProvider(content: @Composable () -> Unit) {
                     IntOffset(0, -bottom.roundToInt())
                 }
                 .padding(horizontal = 32.dp),
-            enter = fadeIn(tween(100)) +
+            enter = fadeIn(GlassMotion.fadeIn()) +
                 slideInVertically(GlassMotion.springOf(damping = 1f, response = 0.28f)) { it / 2 } +
                 scaleIn(
                     initialScale = 0.92f,
                     animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
                 ),
-            exit = fadeOut(tween(130)) +
-                slideOutVertically(tween(130)) { it / 3 } +
-                scaleOut(targetScale = 0.96f, animationSpec = tween(130)),
+            // The library's own fades (80 ms in, 150 ms out, linear) and an exit on the faster
+            // critically damped spring, which is the asymmetry every glass surface in the
+            // library has: the toast used to leave on three 130 ms tweens while it arrived on
+            // two springs.
+            exit = fadeOut(GlassMotion.fadeOut()) +
+                slideOutVertically(GlassMotion.springOf(damping = 1f, response = 0.2f)) { it / 3 } +
+                scaleOut(
+                    targetScale = 0.96f,
+                    animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                ),
             label = "toast",
         ) {
             // The text comes from the last non-null message so the capsule can draw
             // while it leaves.
-            val last = rememberLastMessage(message)
+            val last = rememberLastPresent(message)?.text.orEmpty()
             Box(
                 Modifier
                     .widthIn(max = TOAST_MAX_WIDTH)
+                    // A second message replaces the first inside the `Crossfade`, and for the
+                    // length of that fade the capsule is as wide as the *wider* of the two —
+                    // then it snapped to the new message's width. The size settles on the
+                    // library's critically damped spring instead.
+                    .animateContentSize(GlassMotion.springOf(damping = 1f, response = 0.22f))
                     // Real OS4 glass, cut from the page's scene: the toast is the one
                     // floating control outside every page, so it reads the layer the
                     // page published rather than its own body recording. `PiGlass.panel`
@@ -660,10 +685,13 @@ fun PiToastProvider(content: @Composable () -> Unit) {
                         backdrop = scene.current,
                     )
                     .padding(horizontal = 18.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Crossfade(
                     targetState = last,
-                    animationSpec = tween(120),
+                    // The app's one cross-fade spec: a control that swaps two states
+                    // (docs/UI.md, *Motion*), the same the copy button's glyphs use.
+                    animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
                     label = "toastText",
                 ) { shown ->
                     Text(
@@ -683,14 +711,6 @@ fun PiToastProvider(content: @Composable () -> Unit) {
             }
         }
     }
-}
-
-/** The message to draw, kept through the exit animation so the capsule is not empty. */
-@Composable
-private fun rememberLastMessage(message: PiToast.Message?): String {
-    var last by remember { mutableStateOf("") }
-    if (message != null) last = message.text
-    return last
 }
 
 /** How long a message stays up: long enough to read a sentence, short enough to ignore. */

@@ -261,8 +261,12 @@ internal fun rememberMathInline(
     val lineWidth = if (display) Float.POSITIVE_INFINITY else LocalFormulaWidth.current
 
     // Read in composition, and it is what makes a finished measurement redraw *this* block.
-    // Per block rather than global: see `MathCache.versions`.
-    val cached = MathCache.versionOf(MathCache.keysFor(source, spec))
+    // Per block rather than global: see `MathCache.versions`. The keys themselves are a pure
+    // function of the source and the spec and are remembered: a block that recomposes for
+    // anything else — a streamed token further down the reply, a scroll — must not re-tokenise
+    // its own text to rebuild them.
+    val keys = remember(source, spec) { MathCache.keysFor(source, spec) }
+    val cached = MathCache.versionOf(keys)
 
     return remember(source, inline, textStyle, spec, cached, density, metrics, lineWidth) {
         renderInline(
