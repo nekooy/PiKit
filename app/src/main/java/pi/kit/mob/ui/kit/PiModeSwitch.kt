@@ -147,9 +147,6 @@ fun PiModeSwitch(
             // at rgb(237) against the settings disc's rgb(251): the switch read as a
             // control of a second, weaker material in the same footer.
             material = PiGlass.material(),
-            // No shadow, with every other glass control: the library's `Float` is a
-            // 24-unit halo around the track and each tab.
-            shadow = null,
             // The app's mode switch keeps the accented thumb it has always drawn:
             // the library's default segmented style is a neutral grey wash, and the
             // two launch modes are a choice the page says in the accent everywhere

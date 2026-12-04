@@ -442,17 +442,19 @@ fun PiSheet(
             show = show,
             backdrop = backdrop,
             modifier = modifier,
-            // **No progressive-blur header.** rc01's default lays the header over the
-            // body and, as the sheet's content scrolls, fades in a band over it: a
-            // progressive blur of the sheet's own scene plus a `background`-coloured
-            // scrim, at full strength after 32dp of scroll and reaching 24dp below the
-            // title. The band exists to hide content passing under an overlaid header,
-            // and nothing passes under this one: every sheet spends the header inset as
-            // its body's top padding, and a picker's list scrolls inside its own card,
-            // below the header. What the band then covers is the header's empty strip
-            // and the top of the first thing under it — a subtitle or the filter field —
-            // which are not moving at all, so scrolling the list blurred and dimmed
-            // them. Off, the header is stacked above the body and nothing appears.
+            // **No progressive-blur header**, which is the library's own default since
+            // 0.9.5-rc02; the pinned rc01 still defaults it to `true`, where the header
+            // is laid over the body and, as the sheet's content scrolls, a band fades in
+            // over it: a progressive blur of the sheet's own scene plus a
+            // `background`-coloured scrim, at full strength after 32dp of scroll and
+            // reaching 24dp below the title. The band exists to hide content passing
+            // under an overlaid header, and nothing passes under this one: every sheet
+            // spends the header inset as its body's top padding, and a picker's list
+            // scrolls inside its own card, below the header. What the band then covers
+            // is the header's empty strip and the top of the first thing under it — a
+            // subtitle or the filter field — which are not moving at all, so scrolling
+            // the list blurred and dimmed them. Off, the header is stacked above the
+            // body and nothing appears.
             progressiveBlur = false,
             title = title,
             startAction = closeAction,

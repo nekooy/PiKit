@@ -94,7 +94,7 @@ sibling. A single window-wide layer would have put the bars inside their own sam
 material is the popup glass at a floating-control blur.** It calls `glassPanel` with
 the page's `LocalPiBackdrop`, `PiGlass.material()` — `GlassMaterials.popupViewGlass`
 at 28dp, the library's own stronger white mix — the OS4 small edge stroke, an
-opaque fallback and **no shadow**; `PiGlass.fill()` remains that fallback and is what `piGlass()` uses
+opaque fallback and the library's own `Regular` shadow; `PiGlass.fill()` remains that fallback and is what `piGlass()` uses
 when no backdrop exists. The material is load-bearing on a flat page: `glassPanel`
 with no material draws the blurred backdrop alone, which over an empty page is the page
 itself. Measured on the empty light conversation, `puredThinGlass` drew the header
@@ -103,7 +103,7 @@ the page, so each control read as a hole rather than as an object; the popup mat
 at 28dp brings the same controls to rgb(249), a nine-step lift, and the populated
 conversation's text shows through the same body. On the drawer's `#F7F7F7` panel the
 settings disc lands at rgb(251), only a 4-step fill, which is why it carries Miuix's
-small bloom stroke for its edge rather than a shadow. Before any material was added the leading
+bloom stroke and shadow for its edge. Before any material was added the leading
 `GlassIconButton` sampled rgb(239) while the trailing `PiGlass.panel` sampled rgb(230)
 beside it; both ends of one row now share one material. The old `PiGlass` KDoc
 said a real backdrop blur was impossible because Compose has no backdrop filter — that
@@ -285,9 +285,7 @@ geometry.
 The overhang is intentional. The [Miuix documentation](https://github.com/compose-miuix-ui/miuix/blob/v0.9.5-rc01/docs/zh_CN/components/glass/glasstopappbar.md)
 and the [Mishka migration guide](https://github.com/YuKongA/Mishka/blob/main/docs/miuix-glass-migration.md)
 both say not to clip the bar's parent: the fading tail and the buttons' shadows
-extend beyond its measured height. PiKit's bar buttons draw no shadow any more
-(`buttonShadow = null`, *Every control in the bar is glass* below), so the tail is
-what still reaches past the bar. Both examples give the header inset to the
+extend beyond its measured height. Both examples give the header inset to the
 scroller as **content padding**, not viewport padding. PiKit used to put its header
 inset outside `verticalScroll`; the glass sampled a blank strip under the title,
 while its tail blurred the abruptly clipped section text below. At 420dpi the first
@@ -603,19 +601,21 @@ that opens and closes without a named control has to be discovered. The X is a 2
 glyph in a 40dp target, so it is a control of the header's rank rather than a second
 title.
 
-**The sheet has no progressive-blur header.** `GlassBottomSheet`'s default
-(`progressiveBlur = true`, new in 0.9.5-rc01) lays the header over the body and fades a
-band in over it as the content scrolls: a progressive blur of the sheet's own scene plus
-a `background`-coloured scrim, at full strength after 32dp of scroll and reaching 24dp
-below the title. A band like that hides content passing under an overlaid header, and
-nothing passes under this one: every sheet spends the header inset as its body's top
-padding, and a picker's list scrolls inside its own card, below the header. What it
-covered instead was the header's empty strip and the top of the first thing under it —
-the subtitle or the filter field of the search-provider picker — which are not moving,
-so scrolling the list blurred and dimmed them. `PiSheet` therefore passes
-`progressiveBlur = false`: the header is stacked above the body and no band is drawn.
-The page bar's progressive band is another surface, and content really does pass under
-that one (*The page bar* above).
+**The sheet has no progressive-blur header.** With `progressiveBlur = true` — the
+default in 0.9.5-rc01, the release this project pins — `GlassBottomSheet` lays the
+header over the body and fades a band in over it as the content scrolls: a progressive
+blur of the sheet's own scene plus a `background`-coloured scrim, at full strength
+after 32dp of scroll and reaching 24dp below the title. A band like that hides content
+passing under an overlaid header, and nothing passes under this one: every sheet spends
+the header inset as its body's top padding, and a picker's list scrolls inside its own
+card, below the header. What it covered instead was the header's empty strip and the top
+of the first thing under it — the subtitle or the filter field of the search-provider
+picker — which are not moving, so scrolling the list blurred and dimmed them. `PiSheet`
+therefore passes `progressiveBlur = false`: the header is stacked above the body and no
+band is drawn. That is also what the library itself settled on — 0.9.5-rc02 changed the
+default to `false` — so the argument is stated only because the pin is one release
+earlier. The page bar's progressive band is another surface, and content really does
+pass under that one (*The page bar* above).
 
 **A sheet's content is a stack of `PiSheetSection`s.** The page's `PiSection` spends
 `SmallTitle`'s 28dp inset; inside a sheet that already has a 16dp gutter the same inset
@@ -726,7 +726,7 @@ backdrop; `SessionsScreen` now creates one with `rememberPiBackdrop()` over the 
 outside the layer as siblings. The mode switch is Miuix's `GlassSegmentedTabRow` (the
 library owns the glass track, the sliding indicator and the drag) and the settings disc
 is a `GlassIconButton` with the library's glass `SettingsOutline`. Both take
-`PiGlass.material()` and `shadow = null`: the segmented row's default track is
+`PiGlass.material()` and the library's own shadow: the segmented row's default track is
 `puredThinGlass`, whose light third layer is 40% white against the 60% every other
 floating control uses, and measured side by side on the drawer panel the track sat at
 rgb(237) while the settings disc was rgb(251) — two materials in one footer. The
@@ -763,23 +763,25 @@ because the strip version was worse:
   The touch target is the mark's own box — 42dp, two above the library's `IconButton`
   floor of 40dp — and not the platform's 48dp. The drawer's selection controls go one
   step smaller still (36dp with 20dp glyphs), for the width reason further down.
-- **A glass control carries no shadow at all.** `PiGlass.panel` passes `shadow = null`
-  to `glassPanel`, the page bar passes `buttonShadow = null`, and every
-  `GlassIconButton`, `GlassFloatingActionButton` and `GlassSegmentedTabRow` outside
-  the bar states `shadow = null` as well. What the controls carried until then was
-  one small family: the bar's `Regular` pill shadow (5% black over 64 units, 2
-  below), the library's `Float` halo (5%, 24 units) on the send disc, and
-  `PiGlass.floatingShadow` (4%, 10 units, 1 below) on every panel — the last chosen
-  because on a 32dp chip the panel radius reads as a halo and even `Float`'s 24
-  units is visibly wider than the object. A glass control is the page's own blurred
-  body behind a bloom stroke, and over a light page that stroke is the whole edge:
-  a shadow under it reads as a grey smudge around each disc rather than as depth.
-  The rule before the glass material was that a filled surface had no shadow either,
-  because `Modifier.shadow` drew a squircle for every shape (a circle's shadow came
-  out with flat corners) and the hand-drawn blur was re-rasterised every frame
-  (measured under the composer's field while the keyboard closed, a **48 ms
-  frame**). A menu, dialog or sheet is a panel over a scrim rather than a control on
-  the page, and keeps the library's own shadow.
+- **A glass control carries the shadow Miuix gives it, and the app states none.**
+  Every one of them is called without a `shadow` / `buttonShadow` argument, so each
+  draws the default its component page documents (v0.9.5-rc04): `GlassShadows.Regular`
+  — 5% black, 64 units, 2 below — for the page bar's buttons, a `GlassIconButton`
+  outside the bar, the `GlassFloatingActionButton` and `glassPanel`; `Float` — 24
+  units, no offset — for the `GlassSegmentedTabRow`. The library's own pages say not
+  to clip a button's shadow, and `null` is how one is removed. The app used to pass a
+  smaller shadow of its own instead — `PiGlass.floatingShadow`, 4% over 10 units, on
+  `PiGlass.panel`, the chat header's disc, the jump-to-latest disc, the drawer's discs
+  and the mode switch, with the send disc on the library's `Float` — chosen because
+  on a 32dp chip the `Regular` radius reads as a halo and even `Float`'s 24 units is
+  visibly wider than the object. That was the app overriding the library's values
+  with its own, and it is gone: a control's shadow is part of the material it is cut
+  from, and the app's controls are the library's. Before the glass material the rule
+  was that a filled surface had no shadow at all, because `Modifier.shadow` drew a
+  squircle for every shape (a circle's shadow came out with flat corners) and the
+  hand-drawn blur was re-rasterised every frame (measured under the composer's field
+  while the keyboard closed, a **48 ms frame**); the OS4 material's shadow is part
+  of `glassPanel` and is applied to the glass shape itself.
 - **Over a picture, the capsule is still the capsule.** The picture viewer's chrome is the
   header's object — 42dp, `PiGlass.panel`, `onSurface` ink, a 22dp glyph — because a floating
   control is one object in this app whatever page it floats over. A dark scrim (38% of black,
@@ -972,15 +974,13 @@ chat page has no bar at all now, so the left-aligned variant had no caller left;
 gone, and every page's arrow starts where the library puts it.
 
 **Every control in the bar is glass, and only the band follows the body.** Miuix's
-`GlassTopAppBar` ties a button's pill, stroke — and, unless `buttonShadow` is `null`,
-its shadow — to `isContentScrolled`, and its
+`GlassTopAppBar` ties a button's pill, stroke and shadow to `isContentScrolled`, and its
 own design has the band and the pill rise together — at rest every bar control is a bare
 glyph. PiKit keeps the pill: a bar control is a control, and one that is flat until the
 page moves reads as a hole in the bar rather than a target, especially beside the chat
 page's always-glass capsules and the drawer's glass. `PiPage` therefore reports the bar as
-scrolled (`isContentScrolled = true`) so `keepMaterial` holds the pill and the stroke
-from the first frame (the shadow is off — `buttonShadow = null`, because a 64-unit 5%
-halo around a 44dp disc is a smudge rather than depth), and hands the real scroll state to `backgroundAlpha` — the
+scrolled (`isContentScrolled = true`) so `keepMaterial` holds the pill, the stroke and the
+shadow from the first frame, and hands the real scroll state to `backgroundAlpha` — the
 one public multiplier the library applies to the band after its own mask ramp, with the
 same 100ms linear spec the library used. Every control is glass including the back arrow:
 the library drives all of a bar's buttons from that one shared progress, and there is no

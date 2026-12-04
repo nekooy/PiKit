@@ -1429,11 +1429,9 @@ private fun ChatHeader(
             backdrop = LocalPiBackdrop.current,
             material = PiGlass.material(),
             size = HEADER_MARK_SIZE,
-            // No shadow: a glass button is the page's blurred body behind a bloom
-            // stroke, and the bar's 64-unit pill shadow would halo a 42dp disc. The
-            // trailing capsule beside it is a `PiGlass.panel`, which draws none either,
-            // so both ends of the row are still the same object.
-            shadow = null,
+            // No `shadow` argument: the button takes the library's `Regular`, which is
+            // also what `PiGlass.panel` takes, so both ends of the row are the same
+            // object without this call site choosing a value of its own.
         ) {
             Icon(
                 imageVector = DrawerGlyph,
@@ -2177,9 +2175,6 @@ private fun ChatPage(
                         backdrop = LocalPiBackdrop.current,
                         material = PiGlass.material(),
                         size = 40.dp,
-                        // No shadow: the 40dp disc is a glass button over the transcript,
-                        // and the bar's 64-unit shadow would halo it.
-                        shadow = null,
                         modifier = Modifier
                             // Clear of the transcript's own gutter, and of the scrollbar
                             // the platform draws in the last few dp of the window: the
@@ -5790,8 +5785,8 @@ private fun Composer(
                 // opaque object in the composer's glass vocabulary — beside a glass
                 // frame, glass chips and glass header. It is the library's
                 // `GlassFloatingActionButton` now, cut from the same `PiGlass.material()`
-                // as the frame it sits in: the bloom stroke is what every other control
-                // is made of, and none of them carries a shadow.
+                // as the frame it sits in, and it takes the library's own shadow like
+                // every other control.
                 //
                 // **The action colour is the disc, not a wash on it.** A 22% primary
                 // layer under a primary glyph measured rgb(199,217,244): a pale blue disc
@@ -5853,9 +5848,6 @@ private fun Composer(
                                 if (!actionLive) disabled()
                             },
                         backdrop = LocalPiBackdrop.current,
-                        // No shadow, like every other glass button: the library's `Float`
-                        // is a 24-unit halo that smudges the disc against the frame.
-                        shadow = null,
                         material = actionMaterial,
                         size = 40.dp,
                         fill = actionFill,

@@ -2040,9 +2040,6 @@ private fun SettingsDisc(
         backdrop = backdrop,
         material = PiGlass.material(),
         size = 42.dp,
-        // No shadow, like every other glass button: the library's `Float` is a 24-unit
-        // halo that reads as a second, darker object around a 42dp disc.
-        shadow = null,
     ) {
         Icon(
             imageVector = MiuixIcons.Glass.SettingsOutline,
@@ -2084,8 +2081,6 @@ private fun DrawerActionButton(
         backdrop = backdrop,
         material = PiGlass.material(),
         size = DRAWER_ACTION_SIZE,
-        // No shadow, with the settings disc and the chat page's capsules.
-        shadow = null,
     ) {
         Icon(
             imageVector = glyph,

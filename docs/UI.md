@@ -38,6 +38,13 @@ patterns the change touches.
   bottom-sheet overscroll. It targets Compose Multiplatform 1.13.0-rc01; this project resolves
   the stable **Compose 1.13.0** line through BOM 2026.11.01, which is API-compatible
   with the candidate the library was compiled against.
+  **The newest release is 0.9.5-rc04** (2026-12-03), and the rules below about what a
+  glass control draws are checked against *its* component pages: the shadow defaults are
+  the same in rc01, and rc02 turned `GlassBottomSheet`'s `progressiveBlur` default from
+  `true` to `false`, which is why `PiSheet` states `false` rather than relying on the
+  pinned release's default. The pin is not moved by this note: rc03 removed
+  `miuix-icons` and `miuix-glass-icons` in favour of `miuix-icons-symbol` and rc04 needs
+  Kotlin 2.5.0, so the bump is its own change (docs/MAINTAINING.md, *Periodically*).
 - Compose **BOM 2026.11.01** (the 1.13 line), Kotlin **2.4.21**. So: `computedStateOf`
   replaces `derivedStateOf`; `CapturedAnimatedVisibility` is available, but the two
   cross-fades (`PiOverlays`' toast, `ChatPictures`' chrome) keep `AnimatedVisibility`
@@ -119,8 +126,8 @@ that cut the last card in two (§13, *The window's last pixels*).
   extends the body's top inset but not the blur band, so pages with a subtitle
   spend their fading tail inside the header. A page without a subtitle keeps the
   compact bar and the same blur behaviour (§13).
-- **Do not clip the `topBar` slot.** Miuix intentionally draws the fading band past
-  the measured bar. A settings page that scrolls as a whole uses
+- **Do not clip the `topBar` slot.** Miuix intentionally draws the fading band and
+  button shadows past the measured bar. A settings page that scrolls as a whole uses
   a `Column(Modifier.settingsPageScroll(padding, scroll))` of `PiSection`s. Like
   `LazyColumn(contentPadding = …)` in the Miuix and Mishka examples, it spends the
   header inset inside the scroll so content can move behind the glass. Horizontal
@@ -210,17 +217,19 @@ The architecture is two levels, and the page owns the lower one:
   value down to the controls.
 - **A floating control** is cut from `PiGlass.panel(shape)`, which calls `glassPanel`
   with `PiGlass.material()` — `GlassMaterials.popupViewGlass` at 28dp — the small OS4
-  edge stroke, **no shadow**, and an **opaque** fallback. The material
+  edge stroke, the library's own `Regular` shadow, and an **opaque** fallback. The material
   is load-bearing: `glassPanel` with no material draws the blurred backdrop alone,
   which over an empty page is the page itself, and `puredThinGlass` measured rgb(230)
   on this app's rgb(240) empty page — a hole rather than an object — where the popup
-  material measures rgb(249). **A glass button carries no shadow** — not the page
-  bar's `Regular` pill shadow, not the library's `Float` halo and not one of the
-  app's own: `PiPage` passes `buttonShadow = null` for the back arrow and every bar
-  action, and a `GlassIconButton`, `GlassFloatingActionButton` or
-  `GlassSegmentedTabRow` outside the bar passes `shadow = null`. A menu, dialog or
-  sheet is a panel over a scrim rather than a control on the page, and keeps the
-  library's own shadow (§13).
+  material measures rgb(249). **A glass control takes the shadow Miuix documents for
+  it, and states none.** No `GlassIconButton`, `GlassFloatingActionButton`,
+  `GlassSegmentedTabRow`, `GlassTopAppBar` or `glassPanel` call passes `shadow` /
+  `buttonShadow`, so each draws the library's default — `GlassShadows.Regular` for
+  the bar's buttons, an icon button outside it, the floating action button and the
+  panel, `GlassShadows.Float` for the tab row (the component pages of v0.9.5-rc04).
+  `null` is how the library removes a shadow, and `tools/check-ui.py` refuses a call
+  site that states one at all; a control that needs another preset edits the checker
+  and §13 in the same change.
 
 **The red lines** — each is a crash or a visible defect, not a taste:
 
@@ -356,9 +365,10 @@ language row's arc reads as no motion at all. `OverlayDropdownPreference` is ref
 panel rather than a page, so `SessionsScreen` creates its own backdrop with
 `rememberPiBackdrop()` and paints the panel's `background` as the base; the mode switch is
 Miuix's `GlassSegmentedTabRow` with `material = PiGlass.material()` and
-`shadow = null`, the settings disc is a `GlassIconButton` with the same
+no `shadow` argument, the settings disc is a `GlassIconButton` with the same
 pair, and the heading's selection controls are `GlassIconButton`s sized 40dp — all of
-them sample that layer, use the one floating-control material and no shadow, and sit
+them sample that layer, use the one floating-control material and the library's own
+shadow, and sit
 outside it as siblings, the
 heading's row repeating the panel's insets so the discs land on the same band the plain
 `IconButton`s occupied. The heading itself is the pixel wordmark
@@ -528,9 +538,10 @@ takes the same padding (§9.2).
   travels through it and the panel's fill still reaches the window's edge.
 - **A glass sheet has no progressive-blur header, and its content still clears the
   header with the `PaddingValues` the library returns.** `PiSheet` passes
-  `progressiveBlur = false`: rc01's default lays the drag handle and title *over* the
-  body and fades a blur band with a scrim in over them as the sheet's content
-  scrolls. Nothing passes under this app's header — every sheet spends the header
+  `progressiveBlur = false`, which is the library's own default since 0.9.5-rc02 —
+  the pinned rc01 still defaulted it to `true`, where the drag handle and title are
+  laid *over* the body and a blur band with a scrim fades in over them as the sheet's
+  content scrolls. Nothing passes under this app's header — every sheet spends the header
   inset as its body's top padding and a picker's list scrolls inside its own card —
   so the band blurred the header's empty strip and the top of the subtitle or filter
   field under it, which were not moving. With the band off the header is stacked
