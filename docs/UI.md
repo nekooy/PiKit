@@ -526,13 +526,19 @@ takes the same padding (§9.2).
   edge is the window's, so the last row sits under the gesture bar unless the content
   clears it. On a scrolling body the inset goes *inside* the scroll, so the text
   travels through it and the panel's fill still reaches the window's edge.
-- **A glass sheet's content clears the header with the `PaddingValues` the library
-  returns.** 0.9.5-rc01's `GlassBottomSheet(progressiveBlur = true)` draws its drag
-  handle and title *over* the body and passes the measured header height as the
-  content lambda's top inset. `PiSheet` applies it before composing the caller's
-  content; ignoring it put the first line of every sheet — the select-text sheet was
-  the visible one — under the title. The window fallback has no overlay header, so its
-  path passes nothing.
+- **A glass sheet has no progressive-blur header, and its content still clears the
+  header with the `PaddingValues` the library returns.** `PiSheet` passes
+  `progressiveBlur = false`: rc01's default lays the drag handle and title *over* the
+  body and fades a blur band with a scrim in over them as the sheet's content
+  scrolls. Nothing passes under this app's header — every sheet spends the header
+  inset as its body's top padding and a picker's list scrolls inside its own card —
+  so the band blurred the header's empty strip and the top of the subtitle or filter
+  field under it, which were not moving. With the band off the header is stacked
+  above the body; `PiSheet` still applies the inset the content lambda is handed
+  (zero in that layout, the measured header height in the overlaid one, which
+  ignoring put the first line of every sheet — the select-text sheet was the visible
+  one — under the title). The window fallback has no overlay header, so its path
+  passes nothing.
 - **A card inside a sheet is a glass card.** `PiSheetSection` fills its `Card` with
   `PiTone.cardOnGlass()` — a 4% wash of the surface ink — not the default
   `surfaceContainer`: measured in the dark scheme, the sheet's glass body is rgb(37)

@@ -416,7 +416,9 @@ fun <T : Any> rememberLastPresent(value: T?): T? {
  * still composes one. In 0.9.5-rc01 the glass sheet's header overlays the body and the
  * library hands the caller a `PaddingValues` whose top is the measured header height;
  * the wrapper applies it before composing [content], so no sheet can start its first
- * line under the title.
+ * line under the title. The glass path asks for the layout without that overlay
+ * (`progressiveBlur = false`, below), so the header is stacked above the body and the
+ * inset it hands back is zero.
  */
 @Composable
 fun PiSheet(
@@ -440,6 +442,18 @@ fun PiSheet(
             show = show,
             backdrop = backdrop,
             modifier = modifier,
+            // **No progressive-blur header.** rc01's default lays the header over the
+            // body and, as the sheet's content scrolls, fades in a band over it: a
+            // progressive blur of the sheet's own scene plus a `background`-coloured
+            // scrim, at full strength after 32dp of scroll and reaching 24dp below the
+            // title. The band exists to hide content passing under an overlaid header,
+            // and nothing passes under this one: every sheet spends the header inset as
+            // its body's top padding, and a picker's list scrolls inside its own card,
+            // below the header. What the band then covers is the header's empty strip
+            // and the top of the first thing under it — a subtitle or the filter field —
+            // which are not moving at all, so scrolling the list blurred and dimmed
+            // them. Off, the header is stacked above the body and nothing appears.
+            progressiveBlur = false,
             title = title,
             startAction = closeAction,
             endAction = endAction,
@@ -447,11 +461,13 @@ fun PiSheet(
             onDismissRequest = onDismiss,
         ) { innerPadding ->
             CompositionLocalProvider(LocalPiGlassSurface provides true) {
-                // rc01's glass sheet puts the header over the body and hands the caller
-                // the measured header height as this inset. Ignoring it was the whole
-                // "title and content overlap" defect: the first line of every glass
-                // sheet began at y=0, under the drag handle and the title. The window
-                // path has no overlay header, so it passes nothing.
+                // The library's own top inset, applied whichever layout it chose:
+                // rc01's overlaid header hands the caller the measured header height
+                // here, and ignoring it was the whole "title and content overlap"
+                // defect — the first line of every glass sheet began at y=0, under the
+                // drag handle and the title. With `progressiveBlur = false` the header
+                // is stacked above the body and this is zero; the window path has no
+                // overlay header either and passes nothing.
                 Column(
                     Modifier
                         .fillMaxWidth()

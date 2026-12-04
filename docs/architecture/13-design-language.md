@@ -603,6 +603,20 @@ that opens and closes without a named control has to be discovered. The X is a 2
 glyph in a 40dp target, so it is a control of the header's rank rather than a second
 title.
 
+**The sheet has no progressive-blur header.** `GlassBottomSheet`'s default
+(`progressiveBlur = true`, new in 0.9.5-rc01) lays the header over the body and fades a
+band in over it as the content scrolls: a progressive blur of the sheet's own scene plus
+a `background`-coloured scrim, at full strength after 32dp of scroll and reaching 24dp
+below the title. A band like that hides content passing under an overlaid header, and
+nothing passes under this one: every sheet spends the header inset as its body's top
+padding, and a picker's list scrolls inside its own card, below the header. What it
+covered instead was the header's empty strip and the top of the first thing under it —
+the subtitle or the filter field of the search-provider picker — which are not moving,
+so scrolling the list blurred and dimmed them. `PiSheet` therefore passes
+`progressiveBlur = false`: the header is stacked above the body and no band is drawn.
+The page bar's progressive band is another surface, and content really does pass under
+that one (*The page bar* above).
+
 **A sheet's content is a stack of `PiSheetSection`s.** The page's `PiSection` spends
 `SmallTitle`'s 28dp inset; inside a sheet that already has a 16dp gutter the same inset
 puts a row's text 36dp from the screen edge, which is the cramped column the old sheets
