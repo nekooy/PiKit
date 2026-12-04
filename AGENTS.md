@@ -698,6 +698,16 @@ prompt, which billed the idle gap to a turn that had already finished.
   `uiautomator dump` listed all four. Compute an animated clip in `drawWithContent` from
   the animation state, not in measure — and treat an accessibility tree that sees a row
   as no evidence that the row is drawn.
+- **A scaled layer scales its clip.** The morph menu's rows are laid out at the settled
+  panel's size and scaled into the growing frame, and `clip = true` with the panel's own
+  shape clipped them to the settled height scaled by the width's share of the travel —
+  taller than the frame on every frame before the last, so the rows past the frame's
+  bottom edge were drawn on the page (measured with the model menu: `deepseek-chat`
+  under the glass for the whole opening, crossing the composer). Clip to the *frame*,
+  expressed in the layer's unscaled space (`frameClip` in `PiAnchoredMenu.kt`). A clip
+  that is the wrong *size* looks exactly like a clip that is not applied, and so does
+  wrapping the rows in a node of their own: a `graphicsLayer { clip = true }` or
+  `Modifier.clip` on a node whose reported size is not the frame does nothing visible.
 - **A tier's refusal is a sentence the model can act on, not a wall.** The extension
   matches paths in a command's *text*; a path built at runtime is not caught. Say
   "checked on every tool call", never "prevented" — the interface and the docs use the

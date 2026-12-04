@@ -814,7 +814,7 @@ internal fun ModelEditPage(
     var editingNumber by remember { mutableStateOf<NumberEdit?>(null) }
     // The number the panel is drawing; replaced when another row is tapped, never cleared
     // by the sheet's own dismissal (see the sheet below).
-    var shownEdit by remember { mutableStateOf<NumberEdit?>(null) }
+    val shownEdit = rememberLastPresent(editingNumber)
 
     val pageScroll = rememberScrollState()
     PiPage(
@@ -1438,7 +1438,6 @@ internal fun ModelEditPage(
                                         maxTokens = false,
                                         fallback = window,
                                     )
-                                    shownEdit = edit
                                     editingNumber = edit
                                 },
                             )
@@ -1453,7 +1452,6 @@ internal fun ModelEditPage(
                                         maxTokens = true,
                                         fallback = max,
                                     )
-                                    shownEdit = edit
                                     editingNumber = edit
                                 },
                             )
@@ -1567,7 +1565,11 @@ private fun ModelNumberBody(
     text: Strings,
     onSave: (Long?) -> Unit,
 ) {
-    var draft by remember(model, initial) { mutableStateOf(initial) }
+    // Keyed on the subject, not on `initial`: `onSave` writes the store before the sheet is
+    // dismissed, so `initial` changes while the panel is still leaving, and a key that
+    // included it replaced what the reader had typed with the stored value under the exit
+    // animation. `fallback` is the subject's own number and does not move.
+    var draft by remember(model, fallback) { mutableStateOf(initial) }
 
     // The sheet's own edge is the window's: the save row clears the gesture strip itself.
     Column(Modifier.fillMaxWidth().padding(bottom = piSheetBottomInset())) {

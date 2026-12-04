@@ -371,9 +371,10 @@ private fun RootPage(
     // Read on the IO dispatcher inside the effect. `initialValue` used to call
     // `installedVersion` itself, and a `produceState` argument is evaluated on every
     // recomposition of a page that recomposes on every store emission — a file open and
-    // a JSON parse on the main thread for each one. The null first frame draws the
-    // "not found" placeholder that `piVersion ?:` already handles; the effect replaces
-    // it as soon as the read lands.
+    // a JSON parse on the main thread for each one. The null first frame draws an empty
+    // value slot — the row is one line either way, so nothing moves — and the effect
+    // fills it as soon as the read lands. The placeholder used to be the words "not
+    // found", which is a wrong fact shown for the first frames of every visit.
     val piVersion by produceState<String?>(
         initialValue = null,
         session.env,
@@ -476,7 +477,7 @@ private fun RootPage(
                     // everywhere else (`npm ls`, About PiKit).
                     endActions = {
                         SettingsValue(
-                            piVersion ?: text.settings.notFound,
+                            piVersion.orEmpty(),
                             monospace = true,
                         )
                     },

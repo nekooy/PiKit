@@ -51,6 +51,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -131,6 +132,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -147,11 +149,13 @@ import pi.kit.mob.ui.kit.PiGlass
 import pi.kit.mob.ui.kit.PiTone
 import pi.kit.mob.ui.kit.piGlass
 import pi.kit.mob.ui.kit.rememberPiBackdrop
+import pi.kit.mob.ui.kit.rememberLastPresent
 import top.yukonga.miuix.kmp.anim.SinOutEasing
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Download
@@ -776,6 +780,11 @@ internal fun PictureViewer(
     // number played in opposite directions, which is what makes the exit land on the tile.
     val flight = remember { Animatable(0f) }
     var drag by remember { mutableFloatStateOf(0f) }
+    // The spring back from a drag, cancelled by the next drag. Two gestures inside the
+    // 180 ms the release takes — a re-grab after a flick, which is how a gallery is usually
+    // dismissed — otherwise have the running animation overwrite the finger's value on
+    // every frame, and the picture oscillates between the two.
+    var dragSettle by remember { mutableStateOf<Job?>(null) }
     var frame by remember { mutableStateOf(Size.Zero) }
     var rootOnScreen by remember { mutableStateOf(Offset.Zero) }
     var decoded by remember { mutableStateOf<Pair<Int, ImageBitmap>?>(null) }
@@ -900,6 +909,8 @@ internal fun PictureViewer(
                                 dragging = true
                             }
                             if (dragging) {
+                                dragSettle?.cancel()
+                                dragSettle = null
                                 drag = (drag + change.positionChange().y).coerceAtLeast(0f)
                                 change.consume()
                             }
@@ -916,7 +927,7 @@ internal fun PictureViewer(
                             ) {
                                 onDismiss()
                             }
-                            scope.launch {
+                            dragSettle = scope.launch {
                                 animate(
                                     initialValue = drag,
                                     targetValue = 0f,
@@ -963,7 +974,12 @@ internal fun PictureViewer(
                         .graphicsLayer {
                             // The flight draws the picture itself until it has landed, so the
                             // pager's copy would be a second picture a few pixels off it.
-                            alpha = if (flight.value >= 1f) 1f else 0f
+                            // With nothing to fly — a tile whose bitmap has not decoded, or a
+                            // page whose copy is gone — there is no second picture either, and
+                            // holding the pager invisible left the reader a black window for the
+                            // whole flight: the ground fading in over the transcript and nothing
+                            // on it, then the page (or its "unavailable" sentence) in one step.
+                            alpha = if (flight.value >= 1f || drawn == null) 1f else 0f
                             translationY = drag
                         },
                 ) { index ->
@@ -997,8 +1013,10 @@ internal fun PictureViewer(
                     .graphicsLayer {
                         alpha = PictureFlight.chromeAlpha(flight.value, drag, dismissDistance)
                     },
-                enter = fadeIn(tween(VIEWER_CHROME_MILLIS)),
-                exit = fadeOut(tween(VIEWER_CHROME_MILLIS)),
+                // The library's own fades: 80 ms in, 150 ms out, both linear. A tap that hides
+                // the chrome should not take as long as one that shows it.
+                enter = fadeIn(GlassMotion.fadeIn()),
+                exit = fadeOut(GlassMotion.fadeOut()),
             ) {
                 Box(
                     Modifier
@@ -1042,8 +1060,8 @@ internal fun PictureViewer(
                     .graphicsLayer {
                         alpha = PictureFlight.chromeAlpha(flight.value, drag, dismissDistance)
                     },
-                enter = fadeIn(tween(VIEWER_CHROME_MILLIS)),
-                exit = fadeOut(tween(VIEWER_CHROME_MILLIS)),
+                enter = fadeIn(GlassMotion.fadeIn()),
+                exit = fadeOut(GlassMotion.fadeOut()),
             ) {
                 Row(
                     modifier = Modifier
@@ -1094,47 +1112,71 @@ internal fun PictureViewer(
                 }
             }
 
-            // The image note, in one of the viewer's own glass panels: a line of
-            // metadata is read like a caption, but it is not drawn under the picture
-            // unless asked for. `widthIn` bounds it on a tablet; the text wraps.
-            if (noteVisible) {
-                current.note?.let { note ->
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 24.dp)
-                            .padding(bottom = VIEWER_ACTIONS_INSET + VIEWER_MARK_SIZE + 12.dp)
-                            .widthIn(max = 420.dp)
-                            .piGlass(RoundedCornerShape(PiCorner.radius)),
-                    ) {
-                        Text(
-                            text = note,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        )
+            // The image note and the save's answer share one slot above the action row, in a
+            // `Column`: they used to be two `Box`es aligned to the same bottom edge with the
+            // same inset, so a Save tapped while the note was open drew its capsule on top of
+            // the note. Both follow the chrome, which a drag-dismiss fades away.
+            //
+            // The note is one of the viewer's own glass panels: a line of metadata is read
+            // like a caption, but it is not drawn under the picture unless asked for.
+            // `widthIn` bounds it on a tablet; the text wraps. The notice is the app's own
+            // toast capsule — `PiGlass` and the theme's ink, at the toast's padding — said
+            // by this window, because a toast belongs to the window underneath it.
+            val noticeShown = rememberLastPresent(notice)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(bottom = VIEWER_ACTIONS_INSET + VIEWER_MARK_SIZE + 12.dp)
+                    .graphicsLayer {
+                        alpha = PictureFlight.chromeAlpha(flight.value, drag, dismissDistance)
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AnimatedVisibility(
+                    visible = noteVisible && current.note != null,
+                    enter = fadeIn(GlassMotion.fadeIn()) +
+                        scaleIn(initialScale = 0.96f, animationSpec = GlassMotion.scaleIn()),
+                    exit = fadeOut(GlassMotion.fadeOut()),
+                    label = "viewerNote",
+                ) {
+                    current.note?.let { note ->
+                        Box(
+                            Modifier
+                                .padding(horizontal = 24.dp)
+                                .widthIn(max = 420.dp)
+                                .piGlass(RoundedCornerShape(PiCorner.radius)),
+                        ) {
+                            Text(
+                                text = note,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            )
+                        }
                     }
                 }
-            }
-
-            // The save's answer, in the app's own toast capsule — `PiGlass.fill()` and the
-            // theme's ink, at the toast's padding. It is a sentence the window says itself,
-            // because a toast belongs to the window underneath this one.
-            notice?.let { message ->
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = VIEWER_ACTIONS_INSET + VIEWER_MARK_SIZE + 12.dp)
-                        .piGlass(RoundedCornerShape(percent = 50))
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                AnimatedVisibility(
+                    visible = notice != null,
+                    enter = fadeIn(GlassMotion.fadeIn()) +
+                        scaleIn(initialScale = 0.96f, animationSpec = GlassMotion.scaleIn()),
+                    exit = fadeOut(GlassMotion.fadeOut()),
+                    label = "viewerNotice",
                 ) {
-                    Text(
-                        text = message,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
+                    noticeShown?.let { message ->
+                        Box(
+                            Modifier
+                                .piGlass(RoundedCornerShape(percent = 50))
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = message,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                 }
             }
             }
@@ -1276,6 +1318,12 @@ private fun PicturePage(
     var frame by remember { mutableStateOf(Size.Zero) }
     var scale by remember(source) { mutableFloatStateOf(PictureZoom.MIN_SCALE) }
     var offset by remember(source) { mutableStateOf(Offset.Zero) }
+    // The double tap's zoom, cancelled by the next pinch or double tap. The three writers of
+    // `scale` and `offset` — the pinch loop, a double tap's `animate`, a second double tap's —
+    // otherwise run at once: a pinch that began inside the 220 ms of a double tap had its
+    // values overwritten on every frame by the animation, and the animation's last line then
+    // snapped the picture back to where the tap had been heading.
+    var zoomJob by remember(source) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val fitted = remember(shown, frame) {
         shown?.let { PictureZoom.fitted(Size(it.width.toFloat(), it.height.toFloat()), frame) }
@@ -1305,6 +1353,10 @@ private fun PicturePage(
                         // The pager's drag, not ours: one finger on a picture that is not
                         // magnified has nothing to pan.
                         if (!multi && !claimed && PictureZoom.isSettled(scale)) continue
+                        if (!claimed) {
+                            zoomJob?.cancel()
+                            zoomJob = null
+                        }
                         claimed = true
                         val next = (scale * event.calculateZoom())
                             .coerceIn(PictureZoom.MIN_SCALE, PictureZoom.MAX_SCALE)
@@ -1348,7 +1400,8 @@ private fun PicturePage(
                         }
                         val fromScale = scale
                         val fromOffset = offset
-                        scope.launch {
+                        zoomJob?.cancel()
+                        zoomJob = scope.launch {
                             animate(
                                 initialValue = 0f,
                                 targetValue = 1f,
@@ -1486,9 +1539,6 @@ private val VIEWER_ACTION_GAP = 12.dp
 /** The flight's clock, longer in than out — the same asymmetry a page's motion has. */
 private const val VIEWER_ENTER_MILLIS = 220
 private const val VIEWER_EXIT_MILLIS = 180
-
-/** How long a tap takes to show or hide the chrome: a state, not a transition to watch. */
-private const val VIEWER_CHROME_MILLIS = 140
 
 /** How long a double tap's zoom takes, on the page's own clock rather than the window's. */
 private const val VIEWER_ZOOM_MILLIS = 220

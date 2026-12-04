@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,6 +31,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -257,26 +256,36 @@ fun MarkdownText(
     streaming: Boolean = false,
 ) {
     val style = inlineStyle()
-    val blocks = rememberStableBlocks(text, streaming)
+    // The sizes the reply's blocks typeset their formulas at. Every block that can hold one
+    // is asked for here rather than discovered by the block itself, so a formula is in the
+    // cache before the block that holds it is composed — see [rememberStableBlocks].
+    val bodySpec = mathSpec(transcriptBodyStyle().fontSize)
+    val displaySpec = mathSpec(transcriptBodyStyle().fontSize, display = true)
+    val headingSpecs = headingMathSpecs()
+    val tableHeaderSpec = mathSpec(MiuixTheme.textStyles.subtitle.fontSize)
+    val tableCellSpec = mathSpec(MiuixTheme.textStyles.body2.fontSize)
+    val requests = remember(bodySpec, displaySpec, headingSpecs, tableHeaderSpec, tableCellSpec) {
+        { blocks: List<MdBlock> ->
+            mathRequests(blocks, bodySpec, displaySpec, headingSpecs, tableHeaderSpec, tableCellSpec)
+        }
+    }
+    val blocks = rememberStableBlocks(text, streaming, requests)
     // Fill the formula cache before the blocks are drawn, on a worker, so the common case —
     // opening a saved conversation — draws formulas rather than their source. Both specs are
     // prefetched because the TeX style is part of a formula's cache key: a display block asks for
     // the display-style entry, so prefetching only the paragraph's text-style one left every
     // display formula drawn as its source until that block itself came on screen.
     //
-    // The delay is the streaming fix: this effect is keyed on the text, so a streamed answer
-    // relaunches it once per token, and the tokenise inside is O(the whole reply) — enough to pay
-    // the parse again on the composition thread for every delta. Waiting for a pause means it
-    // runs once on the settled reply, which is what it was added for; the block on screen
-    // requests its own formulas meanwhile.
-    val inlineSpec = mathSpec(transcriptBodyStyle().fontSize)
-    val displaySpec = mathSpec(transcriptBodyStyle().fontSize, display = true)
-    LaunchedEffect(text, streaming, inlineSpec, displaySpec) {
+    // A streamed answer does not use this: the effect is keyed on the text, so a token
+    // relaunches it, and the walk inside is O(the whole reply). The streaming path asks for its
+    // formulas on the parse worker instead, and waits for them before it publishes the blocks
+    // (see [rememberStableBlocks]). A settled reply has nothing to wait for, so this starts at
+    // once: the 150 ms pause that used to be here only existed for the streamed case, and it
+    // delayed every restored conversation's formulas by that much.
+    LaunchedEffect(blocks, streaming, requests) {
         if (streaming) return@LaunchedEffect
-        delay(MATH_PREFETCH_SETTLE_MS)
         withContext(Dispatchers.Default) {
-            MathCache.prefetch(text, inlineSpec)
-            MathCache.prefetch(text, displaySpec)
+            MathCache.prefetchAndAwait(requests(blocks))
         }
     }
     // One subcomposition for the whole reply, because the width every formula is fitted to is the
@@ -307,19 +316,37 @@ fun MarkdownText(
  * [reuseBlocks] keeps the pipeline below this one quiet: a growing reply's earlier blocks
  * are structurally equal from one parse to the next, and handing the previous instance
  * back means their composables are skipped instead of redrawn.
+ *
+ * ## The formulas are typeset before the blocks are published
+ *
+ * [requests] says which formulas the parsed blocks are about to draw, and the worker waits for
+ * them. Without that wait a block is composed while its formulas are still queued: the frame
+ * draws `\frac{a}{b}` as text, the worker answers a few frames later, and the paragraph
+ * re-flows around the placeholder — measured on the emulator, a streamed list item showed the
+ * LaTeX source of its formula for four captured frames (about 250 ms) before the typeset
+ * formula replaced it. Waiting costs the same typesetting and moves it ahead of the frame.
  */
 @Composable
-private fun rememberStableBlocks(text: String, streaming: Boolean): List<MdBlock> {
+private fun rememberStableBlocks(
+    text: String,
+    streaming: Boolean,
+    requests: (List<MdBlock>) -> List<Pair<String, MathSpec>>,
+): List<MdBlock> {
     var blocks by remember { mutableStateOf(parseMarkdown(text)) }
     var parsedText by remember { mutableStateOf(text) }
     val latest = rememberUpdatedState(text)
+    val latestRequests = rememberUpdatedState(requests)
     LaunchedEffect(streaming) {
         snapshotFlow { latest.value }.conflate().collect { observed ->
             if (observed == parsedText) return@collect
             if (streaming) delay(MARKDOWN_PARSE_INTERVAL_MS)
             val wanted = latest.value
             if (wanted != parsedText) {
-                val next = withContext(Dispatchers.Default) { parseMarkdown(wanted) }
+                val next = withContext(Dispatchers.Default) {
+                    val parsed = parseMarkdown(wanted)
+                    MathCache.prefetchAndAwait(latestRequests.value(parsed))
+                    parsed
+                }
                 blocks = reuseBlocks(blocks, next)
                 parsedText = wanted
             }
@@ -355,11 +382,58 @@ private fun reuseBlocks(previous: List<MdBlock>, next: List<MdBlock>): List<MdBl
 /** See [rememberStableBlocks]: 80 ms is under the eye's read time and well under a token's. */
 private const val MARKDOWN_PARSE_INTERVAL_MS = 80L
 
-/** How long a reply has to stop growing before its formulas are prefetched. */
-private const val MATH_PREFETCH_SETTLE_MS = 150L
-
 /** 8dp: the gap between two blocks of a reply. */
 private val BLOCK_GAP = 8.dp
+
+/**
+ * The three heading sizes' specs, as one remembered list.
+ *
+ * A heading's formula is typeset at the heading's own size, so it is a different cache entry
+ * from the same body in a paragraph. The list is remembered on the three specs because a
+ * `List` is a new instance on every composition, and a `remember` key that is never equal
+ * would rebuild the request function — and restart the prefetch effect — on every pass.
+ */
+@Composable
+private fun headingMathSpecs(): List<MathSpec> {
+    val first = mathSpec(MiuixTheme.textStyles.title2.fontSize)
+    val second = mathSpec(MiuixTheme.textStyles.title3.fontSize)
+    val third = mathSpec(MiuixTheme.textStyles.title4.fontSize)
+    return remember(first, second, third) { listOf(first, second, third) }
+}
+
+/**
+ * Every formula the blocks are about to draw, as the source that declares it and the spec it
+ * is typeset at — the same mapping [MdBlockView] makes when it draws them.
+ *
+ * A block type added to [MdBlockView] without a branch here still typesets on demand; it just
+ * shows a formula's source for the frames the worker takes, which is what this exists to avoid.
+ */
+private fun mathRequests(
+    blocks: List<MdBlock>,
+    body: MathSpec,
+    display: MathSpec,
+    headings: List<MathSpec>,
+    tableHeader: MathSpec,
+    tableCell: MathSpec,
+): List<Pair<String, MathSpec>> = buildList {
+    fun walk(block: MdBlock) {
+        when (block) {
+            is MdBlock.Paragraph -> add(block.text to body)
+            is MdBlock.Heading -> add(block.text to headings[block.level.coerceIn(1, headings.size) - 1])
+            is MdBlock.ListBlock -> block.items.forEach { add(it.text to body) }
+            is MdBlock.Quote -> block.blocks.forEach { walk(it) }
+            // The delimiters are put back, exactly as the block does: the inline path decides
+            // what is mathematics by looking for them.
+            is MdBlock.Formula -> add("$${block.body}$$" to display)
+            is MdBlock.Table -> {
+                block.header.forEach { add(it to tableHeader) }
+                block.rows.forEach { row -> row.forEach { add(it to tableCell) } }
+            }
+            is MdBlock.Code, MdBlock.Rule -> Unit
+        }
+    }
+    blocks.forEach { walk(it) }
+}
 
 /**
  * The colours one block's inline runs are drawn with.
@@ -577,24 +651,26 @@ private fun MarkdownList(block: MdBlock.ListBlock, style: InlineStyle) {
                     modifier = Modifier.width(LIST_MARKER_WIDTH),
                 )
                 Box(Modifier.weight(1f)) {
-                    val textStyle = transcriptBodyStyle()
-                    val rendered = rememberMathInline(item.text, style, textStyle)
-                    CodeChipText(
-                        text = rendered.text,
-                        style = textStyle.withMathLineHeight(rendered),
-                        background = style.codeBackground,
-                        textDecoration = if (item.checked == true) {
-                            TextDecoration.LineThrough
-                        } else {
-                            null
-                        },
-                        color = if (item.checked == true) {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        } else {
-                            Color.Unspecified
-                        },
-                        inlineContent = rendered.inlineContent,
-                    )
+                    FittedToColumn {
+                        val textStyle = transcriptBodyStyle()
+                        val rendered = rememberMathInline(item.text, style, textStyle)
+                        CodeChipText(
+                            text = rendered.text,
+                            style = textStyle.withMathLineHeight(rendered),
+                            background = style.codeBackground,
+                            textDecoration = if (item.checked == true) {
+                                TextDecoration.LineThrough
+                            } else {
+                                null
+                            },
+                            color = if (item.checked == true) {
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            } else {
+                                Color.Unspecified
+                            },
+                            inlineContent = rendered.inlineContent,
+                        )
+                    }
                 }
             }
         }
@@ -619,8 +695,10 @@ private const val MAX_LIST_DEPTH = 5
  * A left rule reads better than italicising, which loses the visual grouping when
  * several lines are quoted, and it is the one shape in this file that is *not* a
  * Miuix container: a quote is not a container and not a control, so it is a rule
- * rather than a rounded surface. `IntrinsicSize.Min` on the row is what makes the
- * rule as tall as the quoted content, however many blocks that turns out to be.
+ * rather than a rounded surface. The rule is drawn from the row's own measured height;
+ * `IntrinsicSize.Min` on the row was what made it as tall as the quoted content, and it
+ * asked the whole quoted subtree for its minimum intrinsic height before measuring it
+ * again on every layout pass.
  *
  * What carries the "quoted" reading besides the rule is the *ink*: the nested blocks
  * are drawn through `LocalContentColor`, which every `Text` in this file resolves
@@ -634,24 +712,57 @@ private const val MAX_LIST_DEPTH = 5
  */
 @Composable
 private fun MarkdownQuote(block: MdBlock.Quote, style: InlineStyle) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        Box(
-            Modifier
-                .padding(end = 8.dp)
-                .width(3.dp)
-                .fillMaxHeight()
-                .background(MiuixTheme.colorScheme.outline, RoundedCornerShape(2.dp)),
-        )
-        Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(BLOCK_GAP),
-        ) {
-            CompositionLocalProvider(
-                LocalContentColor provides MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    val outline = MiuixTheme.colorScheme.outline
+    Row(
+        Modifier
+            .fillMaxWidth()
+            // The rule is drawn from the row's own measured height. `height(IntrinsicSize.Min)`
+            // was what made the rule as tall as the quoted content, and it asked the whole
+            // quoted subtree — a table inside it is a `SubcomposeLayout`, a paragraph's
+            // formulas are placeholders — for its minimum intrinsic height before measuring it
+            // again, on every layout pass: for a streamed quote, on every token.
+            .drawBehind {
+                drawRoundRect(
+                    color = outline,
+                    size = Size(3.dp.toPx(), size.height),
+                    cornerRadius = CornerRadius(2.dp.toPx()),
+                )
+            }
+            // The rule's own 3dp and the 8dp that used to be its end padding.
+            .padding(start = 11.dp),
+    ) {
+        FittedToColumn {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(BLOCK_GAP),
             ) {
-                block.blocks.forEach { inner -> MdBlockView(inner, style) }
+                CompositionLocalProvider(
+                    LocalContentColor provides MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                ) {
+                    block.blocks.forEach { inner -> MdBlockView(inner, style) }
+                }
             }
         }
+    }
+}
+
+/**
+ * [content] with the width a formula inside it is fitted to narrowed to the column it is in.
+ *
+ * `LocalFormulaWidth` is published once for the whole reply, because that is the width a
+ * paragraph's formula is measured against. A list item's text column, a quote's inner column
+ * and a table cell are all narrower than the reply, and a formula whose natural width falls
+ * between the two was declared at full size: a placeholder cannot be broken across lines and
+ * a `Text` does not clip, so the ink painted past the column's right edge — into the card's
+ * margin, where the card's own clip cuts a tail nobody can reach. A `BoxWithConstraints` per
+ * paragraph would cost a subcomposition per block, which is why it is used only where the
+ * container really is narrower.
+ */
+@Composable
+private fun FittedToColumn(content: @Composable () -> Unit) {
+    BoxWithConstraints {
+        val lineWidth = with(LocalDensity.current) { maxWidth.toPx() }
+        CompositionLocalProvider(LocalFormulaWidth provides lineWidth, content = content)
     }
 }
 
@@ -1113,16 +1224,20 @@ private fun TableRow(
             // No weight override: `subtitle` is the one Miuix style that carries Bold, and
             // the header is set in it — that is the library's own emphatic step, where the
             // old table asked for `labelLarge` plus a semibold weight on top.
-            Text(
-                text = cell.text,
-                style = textStyle.withMathLineHeight(cell),
-                textAlign = when (aligns.getOrNull(column)) {
-                    MdAlign.Center -> TextAlign.Center
-                    MdAlign.End -> TextAlign.End
-                    else -> TextAlign.Start
-                },
-                inlineContent = cell.inlineContent,
-                modifier = Modifier
+            val cellText = @Composable {
+                Text(
+                    text = cell.text,
+                    style = textStyle.withMathLineHeight(cell),
+                    textAlign = when (aligns.getOrNull(column)) {
+                        MdAlign.Center -> TextAlign.Center
+                        MdAlign.End -> TextAlign.End
+                        else -> TextAlign.Start
+                    },
+                    inlineContent = cell.inlineContent,
+                )
+            }
+            Box(
+                Modifier
                     .then(
                         if (widths == null) {
                             Modifier.weight(weights.getOrElse(column) { 3 }.toFloat())
@@ -1131,7 +1246,18 @@ private fun TableRow(
                         },
                     )
                     .padding(horizontal = 8.dp, vertical = 6.dp),
-            )
+            ) {
+                // A cell's formula is fitted to the column, not to the reply: a formula
+                // wider than its column and narrower than the reply was drawn at full size
+                // over the next cell. The fixed-width table already knows the column's width,
+                // so only the weighted one has to measure.
+                if (widths != null) {
+                    val lineWidth = with(LocalDensity.current) { (widths[column] - 16.dp).toPx() }
+                    CompositionLocalProvider(LocalFormulaWidth provides lineWidth) { cellText() }
+                } else {
+                    FittedToColumn { cellText() }
+                }
+            }
         }
     }
 }

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -12,7 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import pi.kit.mob.BuildConfig
@@ -25,6 +29,7 @@ import pi.kit.mob.ui.kit.PiPage
 import pi.kit.mob.ui.kit.PiSection
 import pi.kit.mob.ui.kit.rememberLastPresent
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
@@ -163,9 +168,11 @@ internal fun AboutPage(
                     // the row saying it is busy, which is why no second tap can queue a
                     // second request.
                     endActions = {
-                        if (updateState == UpdateRow.Checking) {
-                            SettingsWorking()
-                        } else {
+                        // The value keeps its width while the check runs and the spinner
+                        // cross-fades over it: the end slot's measured width is what the title
+                        // and summary are given, so a 20dp spinner where a version string stood
+                        // re-wrapped the summary.
+                        Box(contentAlignment = Alignment.Center) {
                             SettingsValue(
                                 text = when (val state = updateState) {
                                     is UpdateRow.UpToDate -> state.version
@@ -173,7 +180,17 @@ internal fun AboutPage(
                                     else -> BuildConfig.REPOSITORY
                                 },
                                 monospace = true,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = if (updateState == UpdateRow.Checking) 0f else 1f
+                                },
                             )
+                            Crossfade(
+                                targetState = updateState == UpdateRow.Checking,
+                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                                label = "updateCheck",
+                            ) { checking ->
+                                if (checking) SettingsWorking()
+                            }
                         }
                     },
                     enabled = updateState != UpdateRow.Checking,

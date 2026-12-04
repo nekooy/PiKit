@@ -52,6 +52,7 @@ import pi.kit.mob.ui.kit.PiConfirm
 import pi.kit.mob.ui.kit.PiCorner
 import pi.kit.mob.ui.kit.PiPage
 import pi.kit.mob.ui.kit.PiSection
+import pi.kit.mob.ui.kit.rememberLastPresent
 import pi.kit.mob.ui.kit.PiSheet
 import pi.kit.mob.ui.kit.PiSheetSection
 import pi.kit.mob.ui.kit.PiTone
@@ -132,8 +133,7 @@ internal fun AgentPage(
     // by `show`, and a value that vanished with the flag would return to the other
     // document's text on the way out.
     var editingDocument by remember { mutableStateOf<InstructionsDocument?>(null) }
-    var lastDocument by remember { mutableStateOf(InstructionsDocument.Author) }
-    if (editingDocument != null) lastDocument = editingDocument!!
+    val lastDocument = rememberLastPresent(editingDocument) ?: InstructionsDocument.Author
     // Read once per visit to the page, for the user row's "still empty" subtitle.
     val userInstructions = remember(session) {
         runCatching { AgentContext.userFile(session.env).readText() }.getOrDefault("")
@@ -359,18 +359,15 @@ private fun AgentStatusRow(
             // the only thing a reader comes to this row to do. A stop button beside it
             // was that same act made into a second, destructive-looking one — and a
             // stopped agent is a state nobody asks for.
-            if (restarting) {
-                SettingsWorking()
-            } else {
-                SettingsAction(
-                    text = text.settings.restartAgent,
-                    // `PiAgentSession.restartAgent` and not a coroutine of this page's:
-                    // a scope tied to the composition is cancelled when the page leaves,
-                    // and cancelled between the stop and the start it leaves a stopped
-                    // agent behind. The session's scope outlives the page.
-                    onClick = onRestart,
-                )
-            }
+            SettingsActionSlot(
+                running = restarting,
+                text = text.settings.restartAgent,
+                // `PiAgentSession.restartAgent` and not a coroutine of this page's:
+                // a scope tied to the composition is cancelled when the page leaves,
+                // and cancelled between the stop and the start it leaves a stopped
+                // agent behind. The session's scope outlives the page.
+                onClick = onRestart,
+            )
         },
     )
 }

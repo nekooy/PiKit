@@ -62,11 +62,16 @@
 package pi.kit.mob.ui
 
 import android.util.Log
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.snapshots.SnapshotStateMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import org.scilab.forge.jlatexmath.TeXConstants
 import java.util.Collections
@@ -140,8 +145,26 @@ internal object MathCache {
      * A single global counter fixes that and is *much worse*: it becomes a key of every block's
      * `remember`, so each of a reply's measurements recomposed all of its blocks — measured,
      * `99th percentile 2050 ms`. Per key means only the block that asked for that formula redraws.
+     *
+     * One `MutableIntState` per key rather than a `SnapshotStateMap<String, Int>`: a state map
+     * records a read of the **whole map**, so with one map every landed formula invalidated every
+     * block that had read any version — the recomposition was skipped by the unchanged `remember`
+     * key, but the block still re-ran its key walk (a full tokenise) for a formula that was not
+     * its own. A state object per key makes the invalidation as narrow as the comment above
+     * says it is.
      */
-    private val versions: SnapshotStateMap<String, Int> = mutableStateMapOf()
+    private val versions: MutableMap<String, MutableIntState> =
+        Collections.synchronizedMap(mutableMapOf())
+
+    /**
+     * The pending measurements, for a caller that wants to wait for them.
+     *
+     * [prefetchAndAwait] is what the streaming path uses: it publishes a reply's blocks only
+     * once the formulas in them are typeset, so a formula is never on screen as its own LaTeX
+     * source for the frames the worker takes to answer.
+     */
+    private val waiting: MutableMap<String, CompletableDeferred<Unit>> =
+        Collections.synchronizedMap(mutableMapOf())
 
     /**
      * One thread for every measurement. JLaTeXMath keeps its macro and font caches in statics, so
@@ -159,7 +182,17 @@ internal object MathCache {
      * Read in composition. The sum rather than a list because the key only has to *change*, not to
      * mean anything.
      */
-    fun versionOf(keys: List<String>): Int = keys.sumOf { versions[it] ?: 0 }
+    fun versionOf(keys: List<String>): Int = keys.sumOf { versionOf(it) }
+
+    /**
+     * The version of one key.
+     *
+     * The state object is created by whoever reads the key first — a block composing, or the
+     * worker landing the measurement — because a read that found nothing would register no
+     * dependency, and the block would then keep the annotated text it built with the formula
+     * still drawn as its source.
+     */
+    private fun versionOf(key: String): Int = versions.getOrPut(key) { mutableIntStateOf(0) }.intValue
 
     /** The cache keys of every formula in one block, for [versionOf]. */
     fun keysFor(source: String, spec: MathSpec): List<String> =
@@ -175,7 +208,7 @@ internal object MathCache {
      * the formula landed.
      */
     fun versionOf(source: String, spec: MathSpec): Int =
-        versionOf(buildList { collectFormulas(source, this) }.map { key(it, spec) })
+        buildList { collectFormulas(source, this) }.sumOf { versionOf(key(it, spec)) }
 
     /**
      * The typeset formula for [body], or null if it has not been typeset yet.
@@ -195,6 +228,8 @@ internal object MathCache {
         val cacheKey = key(body, spec)
         if (measured.containsKey(cacheKey)) return
         if (!requested.add(cacheKey)) return
+        val done = CompletableDeferred<Unit>()
+        waiting[cacheKey] = done
         worker.launch {
             val outcome = runCatching { typeset(body, spec) }
             // On failure the key stays in `requested` and nothing lands in the cache: the reader
@@ -204,8 +239,10 @@ internal object MathCache {
             // otherwise indistinguishable from a formula this app forgot to ask for.
             outcome.getOrNull()?.let { formula ->
                 measured[cacheKey] = formula
-                versions[cacheKey] = (versions[cacheKey] ?: 0) + 1
+                versions.getOrPut(cacheKey) { mutableIntStateOf(0) }.intValue += 1
             } ?: Log.w("PiKit", "formula not typeset, drawn as its source: $body", outcome.exceptionOrNull())
+            // Woken either way: a formula the renderer refuses must not hold a prefetch.
+            waiting.remove(cacheKey)?.complete(Unit)
         }
     }
 
@@ -224,6 +261,30 @@ internal object MathCache {
         // is done once here.
         val bodies = buildList { collectFormulas(text, this) }
         bodies.forEach { request(it, spec) }
+    }
+
+    /**
+     * Typesets every formula in [requests] and returns when they have all landed.
+     *
+     * The streaming path calls this on the parse worker *before* it publishes the blocks the
+     * formulas belong to, which is what keeps a streamed answer from showing `\frac{a}{b}` as
+     * text for the frames the worker takes to typeset it — and from re-flowing the paragraph
+     * when the placeholder replaces it. A formula already typeset costs a map lookup; one that
+     * is queued by a block's own [request] is awaited rather than queued twice.
+     *
+     * The wait is bounded by the worker's queue, which is one thread at about 0.4 ms a formula.
+     */
+    suspend fun prefetchAndAwait(requests: List<Pair<String, MathSpec>>) {
+        val waits = ArrayList<Deferred<Unit>>()
+        for ((body, spec) in requests) {
+            val cacheKey = key(body, spec)
+            if (measured.containsKey(cacheKey)) continue
+            request(body, spec)
+            // Null after `request` means it had already been queued and has finished: the
+            // deferred is removed only once the result is in `measured`.
+            waiting[cacheKey]?.let { waits += it }
+        }
+        if (waits.isNotEmpty()) waits.awaitAll()
     }
 
     /**

@@ -81,6 +81,7 @@ package pi.kit.mob.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -172,6 +173,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import top.yukonga.miuix.kmp.icon.glass.HomeOutline
@@ -486,11 +488,16 @@ fun FilesScreen(session: PiAgentSession,
                 },
                 label = "folder",
             ) { directory ->
+                // The filter this listing was showing when it became the outgoing one.
+                // `navigate` clears the page's query, and the content lambda re-runs for both
+                // halves, so reading the live value here unfiltered the rows under the exit
+                // slide — a content change on the first frame of a move.
+                val leavingQuery = remember(directory) { query }
                 Listing(
                     directory = directory,
                     listState = listingStates.getOrPut(directory) { LazyListState() },
                     sort = sort,
-                    query = query,
+                    query = if (directory == current) query else leavingQuery,
                     text = text,
                     onLoaded = if (directory == current) {
                         { itemCount = it }
@@ -559,30 +566,39 @@ private fun Listing(
         LaunchedEffect(rows) { rows?.let { onLoaded(it.size) } }
     }
 
-    if (rows == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+    // The read and the rows it produced cross-fade. The incoming half of a folder move is
+    // the spinner for as long as the directory takes to read, and a read that lands
+    // mid-slide used to replace the whole incoming listing in one frame, inside a surface
+    // that was still travelling.
+    Crossfade(
+        targetState = rows != null,
+        animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+        label = "listingRead",
+    ) { loaded ->
+        if (!loaded) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (rows != null) {
+            val visible = remember(rows, sort, query) { arrange(rows, sort, query) }
+            when {
+                rows.isEmpty() -> FilesNote(title = text.files.empty, body = text.files.emptyBody)
+
+                visible.isEmpty() -> FilesNote(
+                    title = text.files.noMatches(query.trim()),
+                    body = text.files.noMatchesBody,
+                )
+
+                else -> DirectoryTable(
+                    rows = visible,
+                    listState = listState,
+                    text = text,
+                    onOpen = onOpen,
+                    onCopyPath = onCopyPath,
+                    onOpenWith = onOpenWith,
+                )
+            }
         }
-        return
-    }
-    val visible = remember(rows, sort, query) { arrange(rows, sort, query) }
-
-    when {
-        rows.isEmpty() -> FilesNote(title = text.files.empty, body = text.files.emptyBody)
-
-        visible.isEmpty() -> FilesNote(
-            title = text.files.noMatches(query.trim()),
-            body = text.files.noMatchesBody,
-        )
-
-        else -> DirectoryTable(
-            rows = visible,
-            listState = listState,
-            text = text,
-            onOpen = onOpen,
-            onCopyPath = onCopyPath,
-            onOpenWith = onOpenWith,
-        )
     }
 }
 

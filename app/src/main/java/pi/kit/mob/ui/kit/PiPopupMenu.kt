@@ -259,8 +259,18 @@ fun PiDropdownPopup(
     }
 }
 
-/** The library's dropdown exit arc, with a frame of slack before its host is removed. */
-private const val DROPDOWN_EXIT_MS = 350L
+/**
+ * How long the library's dropdown exit takes before its host is removed.
+ *
+ * `GlassDropdownPopup` keeps drawing while `show || size.value > 0.0001f`, and the exit
+ * `size` spring — `arcBounds(false)`, 0.8 damping at a 0.22 s response — crosses that
+ * threshold at about 146 ms; the panel is gone from there, and what is left of the spring
+ * is an overshoot below zero. The host has to outlive the panel, because a `PopupLayout`
+ * removed early takes the panel with it, but 350 ms left the invisible full-window touch
+ * layer of the popup mounted for the 200 ms after the panel had already gone: a tap on the
+ * page in that window was consumed by a layer with nothing in it.
+ */
+private const val DROPDOWN_EXIT_MS = 170L
 
 @Stable
 class PiGlassMenuAnchor internal constructor(internal val menu: PiMenuAnchor)

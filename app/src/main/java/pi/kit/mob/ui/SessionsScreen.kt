@@ -1138,12 +1138,16 @@ private fun ConversationList(
                     onOpen = { onOpen(item) },
                     onMenu = { bounds -> onMenu(item, bounds) },
                     // A removed conversation leaves the list with the library's popup
-                    // exit spring instead of vanishing between two frames. Entry and
-                    // placement stay off: a lazy row that replayed an entrance every
-                    // time it scrolled back would flicker the whole drawer.
+                    // exit spring instead of vanishing between two frames, and the rows
+                    // below it take their new places on a critically damped spring.
+                    // Entry stays off: a lazy row that replayed an entrance every time
+                    // it scrolled back would flicker the whole drawer. Placement has to
+                    // be on: with it off the rows below snap up on the frame the row is
+                    // removed, so for the length of the exit the fading title and its
+                    // successor are drawn in one rectangle — two titles in one place.
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,
-                        placementSpec = null,
+                        placementSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
                         fadeOutSpec = GlassMotion.springOf(damping = 0.95f, response = 0.2f),
                     ),
                 )
@@ -1170,12 +1174,16 @@ private fun ConversationList(
                     onOpen = { onOpen(item) },
                     onMenu = { bounds -> onMenu(item, bounds) },
                     // A removed conversation leaves the list with the library's popup
-                    // exit spring instead of vanishing between two frames. Entry and
-                    // placement stay off: a lazy row that replayed an entrance every
-                    // time it scrolled back would flicker the whole drawer.
+                    // exit spring instead of vanishing between two frames, and the rows
+                    // below it take their new places on a critically damped spring.
+                    // Entry stays off: a lazy row that replayed an entrance every time
+                    // it scrolled back would flicker the whole drawer. Placement has to
+                    // be on: with it off the rows below snap up on the frame the row is
+                    // removed, so for the length of the exit the fading title and its
+                    // successor are drawn in one rectangle — two titles in one place.
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,
-                        placementSpec = null,
+                        placementSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
                         fadeOutSpec = GlassMotion.springOf(damping = 0.95f, response = 0.2f),
                     ),
                 )

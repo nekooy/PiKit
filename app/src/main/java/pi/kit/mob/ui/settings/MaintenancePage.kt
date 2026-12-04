@@ -429,11 +429,7 @@ private fun RunControl(
     label: String,
     onAction: () -> Unit,
 ) {
-    if (running) {
-        SettingsWorking()
-    } else {
-        SettingsAction(text = label, onClick = onAction)
-    }
+    SettingsActionSlot(running = running, text = label, onClick = onAction)
 }
 
 /**

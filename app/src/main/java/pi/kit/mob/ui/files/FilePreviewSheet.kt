@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -181,13 +182,22 @@ internal fun FilePreviewSheet(entry: FileEntry) {
             )
         }
 
-        if (drawn != null) {
-            FileImage(drawn, bodyHeight)
-        } else {
-            // No picture: either not an image at all, or one this device cannot
-            // decode — in which case the text body's sentence about a binary file is
-            // the right answer.
-            PreviewBody(body, bodyHeight)
+        when {
+            drawn != null -> FileImage(drawn, bodyHeight)
+            // An image whose decode has not landed yet. The text body's answer for a picture
+            // is a sentence about a binary file or a size limit, and it is on screen for the
+            // two `BitmapFactory` passes the decode takes, then replaced by the picture in one
+            // frame — a refusal about a file that is about to be shown. The reader waits in
+            // the body's own place instead.
+            entry.isImage -> Box(
+                Modifier.fillMaxWidth().height(bodyHeight),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+            // Not an image at all, or one this device cannot decode — in which case the text
+            // body's sentence about a binary file is the right answer.
+            else -> PreviewBody(body, bodyHeight)
         }
 
         // Two actions, both about the file rather than about the sheet: a sheet is

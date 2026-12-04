@@ -1,7 +1,7 @@
 package pi.kit.mob.ui.kit
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -40,6 +40,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRowDefaults
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
@@ -169,8 +170,11 @@ fun PiModeSwitch(
         animate(
             initialValue = thumbPx,
             targetValue = targetOf(mode),
-            animationSpec = tween(durationMillis = MODE_SLIDE_MILLIS),
-        ) { value, _ -> thumbPx = value }
+            // The library's own indicator spring, so the thumb travels as the glass path's
+            // indicator does on API 33 and up: this fallback used to be a 180 ms tween, which
+            // made one control move two ways on two system versions.
+            animationSpec = GlassMotion.navIndicator(),
+        ) { value, _ -> thumbPx = value.coerceIn(0f, maxOffset) }
     }
 
     val dragState = rememberDraggableState { delta ->
@@ -220,6 +224,10 @@ fun PiModeSwitch(
             ModeSegment(
                 label = text.settings.modeWork,
                 selected = mode == AgentMode.WORK,
+                // The ink follows the thumb, not the committed mode: during a drag the thumb
+                // has left the chosen label, and drawing that label in `onPrimary` over the
+                // capsule's light fill made it invisible for the length of the drag.
+                underThumb = thumbPx < maxOffset / 2f,
                 width = segmentWidth,
                 style = style,
                 onClick = {
@@ -232,6 +240,7 @@ fun PiModeSwitch(
             ModeSegment(
                 label = text.settings.modeChat,
                 selected = mode == AgentMode.CHAT,
+                underThumb = thumbPx >= maxOffset / 2f,
                 width = segmentWidth,
                 style = style,
                 onClick = {
@@ -250,10 +259,20 @@ fun PiModeSwitch(
 private fun ModeSegment(
     label: String,
     selected: Boolean,
+    underThumb: Boolean,
     width: Dp,
     style: TextStyle,
     onClick: () -> Unit,
 ) {
+    val ink by animateColorAsState(
+        targetValue = if (underThumb) {
+            MiuixTheme.colorScheme.onPrimary
+        } else {
+            MiuixTheme.colorScheme.onSurface
+        },
+        animationSpec = GlassMotion.navContent(),
+        label = "modeSegmentInk",
+    )
     Box(
         modifier = Modifier
             .width(width)
@@ -270,11 +289,7 @@ private fun ModeSegment(
             text = label,
             style = style,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            color = if (selected) {
-                MiuixTheme.colorScheme.onPrimary
-            } else {
-                MiuixTheme.colorScheme.onSurface
-            },
+            color = ink,
             maxLines = 1,
         )
     }
@@ -291,9 +306,6 @@ private val MODE_SWITCH_INSET = 3.dp
 
 /** The air between a label and its segment's edge: the library's own 16dp tab padding. */
 private val MODE_LABEL_PADDING = 16.dp
-
-/** How long the thumb takes to travel when a tap changes the mode. */
-private const val MODE_SLIDE_MILLIS = 180
 
 /** A release faster than this settles on the side it was thrown toward. */
 private const val MODE_FLING_VELOCITY = 420f

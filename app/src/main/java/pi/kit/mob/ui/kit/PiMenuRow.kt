@@ -1,7 +1,6 @@
 package pi.kit.mob.ui.kit
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,8 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -27,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -154,10 +157,12 @@ fun PiMenuRow(
     // The library's radio rows buzz inside themselves (see the KDoc); this row stands
     // in for them in a popup, so it owes the same answer.
     val haptics = LocalPiHaptics.current
-    // The press fill is the panel's own answer to a finger, and it is animated exactly as
-    // `GlassPopupItem` animates it: snapped on at the down event, released on the
-    // library's short spring. A fill that faded in would trail a fast tap. The source is
-    // shared with the gesture below, so the fill and the action are one press.
+    // The press fill is the panel's own answer to a finger, and it is animated as the
+    // library's `MiuixIndication` animates the one `GlassPopupItem` draws: in on
+    // `folmeSpring(0.99, 0.15)`, held for 200 ms after the finger lifts, and out on
+    // `folmeSpring(0.99, 0.30)`. The hold is what lets a tap on a row that dismisses the
+    // panel still show its fill for a moment. The source is shared with the gesture below,
+    // so the fill and the action are one press.
     val interactionSource = remember { MutableInteractionSource() }
     // A set's row is `selectable` and a command's is `clickable`; the two differ in
     // the role they report and in whether the node carries a checked state, which is
@@ -189,10 +194,26 @@ fun PiMenuRow(
         )
     }
 
-    val pressed by interactionSource.collectIsPressedAsState()
+    val pressedNow by interactionSource.collectIsPressedAsState()
+    // The library's release hold: the fill stays for 200 ms after the lift, so a fast tap
+    // on a row whose action closes the menu is not a fill nobody sees.
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(pressedNow) {
+        if (pressedNow) {
+            held = true
+        } else if (held) {
+            delay(PRESS_RELEASE_HOLD_MILLIS)
+            held = false
+        }
+    }
+    val pressed = pressedNow || held
     val pressFill = animateColorAsState(
         targetValue = if (pressed && enabled && onClick != null) pressColor() else Color.Transparent,
-        animationSpec = if (pressed) snap() else GlassMotion.popupPressExit(),
+        animationSpec = if (pressed) {
+            GlassMotion.springOf(damping = 0.99f, response = 0.15f)
+        } else {
+            GlassMotion.springOf(damping = 0.99f, response = 0.3f)
+        },
         label = "piMenuRowPress",
     )
     val pressRadius = remember { GlassPopupDefaults.ItemPressRadius }
@@ -300,6 +321,9 @@ private fun pressColor(): Color = if (MiuixTheme.colorScheme.background.luminanc
 
 /** Miuix's disabled popup row: the row's own ink at 40%, not a second grey role. */
 private const val DISABLED_ROW_ALPHA = 0.4f
+
+/** How long the press fill stays after the finger lifts: `MiuixIndication`'s own hold. */
+private const val PRESS_RELEASE_HOLD_MILLIS = 200L
 
 /**
  * The line between two groups of a menu.
