@@ -46,6 +46,16 @@ review until a screen is a second material or a fourth palette:
      character arrives (measured 182px → 171px on the composer and 110px → 102px
      on the drawer search, §13). The same call must carry the modifier.
 
+  6. **A glass control carries no shadow.** `PiGlass.panel`'s `glassPanel` call
+     states `shadow = null`, the page bar's `GlassTopAppBar` call states
+     `buttonShadow = null`, and a `GlassIconButton`, `GlassFloatingActionButton` or
+     `GlassSegmentedTabRow` call states no `shadow` argument other than `null`. A
+     glass control is the page's own blurred body behind a bloom stroke, and a drop
+     shadow under it reads as a grey smudge around the disc rather than as depth
+     (§13). A menu, dialog or sheet is a panel over a scrim and keeps the library's
+     own shadow; so does the drawer card's own `dropShadow`, which is none of these
+     calls.
+
 A custom-content dialog may still compose `WindowDialog`/`WindowBottomSheet` itself
 (the kit's confirm shape does not fit a field or a crop frame); that is judgement,
 and `docs/UI.md`'s dialog section is where the glass-or-window rule for it is written.
@@ -116,6 +126,17 @@ OLD_POPUP = re.compile(
 #: kit's height floor or it shrinks when the first character replaces the label.
 PLACEHOLDER_LABEL = re.compile(r"useLabelAsPlaceholder\s*=\s*true")
 PLACEHOLDER_GUARD = "piFieldHeightForPlaceholder"
+
+#: The glass controls that take a `shadow` argument, and the two calls that must state
+#: the absence of one. `null` is the only value any of them may pass.
+GLASS_BUTTON = re.compile(
+    r"\b(?:GlassIconButton|GlassFloatingActionButton|GlassSegmentedTabRow)\s*\("
+)
+#: A `shadow` argument that is not `null`. The `\S` is what keeps `\s*` from
+#: backtracking to the space before `null`, where the lookahead alone would pass.
+GLASS_BUTTON_SHADOW = re.compile(r"\bshadow\s*=\s*(?!null\b)\S")
+GLASS_BAR_SHADOW = re.compile(r"\bbuttonShadow\s*=\s*null\b")
+GLASS_PANEL_SHADOW = re.compile(r"\bshadow\s*=\s*null\b")
 
 
 def kotlin_sources() -> list[Path]:
@@ -210,6 +231,51 @@ def check_placeholder_height() -> int:
     return failures
 
 
+def call_arguments(body: str, open_paren: int) -> str:
+    """The text between a call's parentheses, or "" when they never balance."""
+    depth = 0
+    for index in range(open_paren, len(body)):
+        char = body[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return body[open_paren:index]
+    return ""
+
+
+def check_glass_shadow() -> int:
+    """No glass control draws a drop shadow."""
+    failures = 0
+    for path in kotlin_sources():
+        body = without_comments(path.read_text(encoding="utf-8"))
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        for match in GLASS_BUTTON.finditer(body):
+            if GLASS_BUTTON_SHADOW.search(call_arguments(body, match.end() - 1)):
+                failures += 1
+                line = body.count("\n", 0, match.start()) + 1
+                print(
+                    f"  FAIL  {rel}:{line} a glass button with a shadow: "
+                    f"{match.group(0).strip()!r}",
+                )
+        # The two owners of the library's glass surface: `glassPanel` is `PiGlass.panel`'s
+        # and `GlassTopAppBar` is `PiPage`'s (the rules above keep them there).
+        if path == BAR_OWNER:
+            for match in BAR.finditer(body):
+                if not GLASS_BAR_SHADOW.search(call_arguments(body, match.end() - 1)):
+                    failures += 1
+                    line = body.count("\n", 0, match.start()) + 1
+                    print(f"  FAIL  {rel}:{line} the page bar without `buttonShadow = null`")
+        if path == GLASS_PANEL_OWNER:
+            for match in GLASS_PANEL.finditer(body):
+                if not GLASS_PANEL_SHADOW.search(call_arguments(body, match.end() - 1)):
+                    failures += 1
+                    line = body.count("\n", 0, match.start()) + 1
+                    print(f"  FAIL  {rel}:{line} `glassPanel` without `shadow = null`")
+    return failures
+
+
 def main() -> int:
     if not UI.is_dir():
         print(f"{UI.relative_to(REPO_ROOT).as_posix()} is missing")
@@ -228,10 +294,12 @@ def main() -> int:
     # No owner: the pre-OS4 panels are not drawn anywhere any more.
     failures += scan("a pre-OS4 popup panel composed", OLD_POPUP, set())
     failures += check_placeholder_height()
+    failures += check_glass_shadow()
     if failures == 0:
         print(
             "  the colour families are closed, the bar is PiPage's, the glass pair is the "
-            "kit's, every menu is the kit's glass popup, every placeholder field is floored",
+            "kit's, every menu is the kit's glass popup, every placeholder field is floored, "
+            "no glass control carries a shadow",
         )
     return 1 if failures else 0
 

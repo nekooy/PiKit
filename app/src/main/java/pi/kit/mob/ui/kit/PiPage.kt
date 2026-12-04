@@ -177,7 +177,7 @@ fun PiPage(
                 modifier = Modifier.onGloballyPositioned { barBottom = it.boundsInWindow().bottom },
                 // Always scrolled, so the bar's controls hold the material from the
                 // first frame: `GlassTopAppBar` turns this one flag into
-                // `materialProgress` — the pill's alpha, its edge stroke and its shadow —
+                // `materialProgress` — the pill's alpha and its edge stroke —
                 // and into `maskProgress`, the band's 100ms fade. Miuix 0.9.5-rc01 has
                 // no way to raise the first without the second at the call site:
                 // `GlassIconButton` takes no progress parameter, `inheritTopBarMaterial =
@@ -189,7 +189,7 @@ fun PiPage(
                 // material at rest.
                 //
                 // At rest this leaves `keepMaterial` true, which is what keeps the pill,
-                // its stroke and its shadow drawn; the band is off because `bandAlpha` is
+                // and its stroke drawn; the band is off because `bandAlpha` is
                 // 0, so the library's `bandActive` is false and its progressive blur skips
                 // the pass. The bar still records the layer its buttons sample — that is
                 // the cost of a glass control over live content, and with no
@@ -206,6 +206,12 @@ fun PiPage(
                 backgroundAlpha = { bandAlpha },
                 backdrop = pageBackdrop,
                 material = PiGlass.material(),
+                // No shadow under the bar's buttons. The library's `Regular` pill shadow
+                // is 5% black over 64 units, 2 below the pill, which reads as a grey
+                // halo around a 44dp glass disc rather than as depth; the back arrow and
+                // every action inherit this one value through the bar's header context,
+                // so it is stated here rather than at each call site.
+                buttonShadow = null,
                 defaultWindowInsetsPadding = true,
                 navigationIcon = {
                     if (onBack != null) {

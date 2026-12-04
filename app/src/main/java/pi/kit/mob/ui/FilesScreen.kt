@@ -708,6 +708,9 @@ private fun ListToolbar(
                 // `PiPage`; the library's default here is `puredThinGlass`, which would be
                 // a second material for the one control that is not in the bar.
                 material = PiGlass.material(),
+                // No shadow: outside the bar the library's `Regular` pill shadow is the
+                // 64-unit halo the bar's own buttons are turned off from.
+                shadow = null,
                 modifier = Modifier.piGlassMenuAnchor(sortAnchor),
             ) {
                 Icon(

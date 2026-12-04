@@ -254,7 +254,6 @@ import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
 import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -1430,11 +1429,11 @@ private fun ChatHeader(
             backdrop = LocalPiBackdrop.current,
             material = PiGlass.material(),
             size = HEADER_MARK_SIZE,
-            // The header is a row of objects on a page, not a bar's buttons over a
-            // scrolling surface; the bar's shadow would halo a 42dp disc. The panel's
-            // own small shadow is the one the trailing capsule carries, so both ends
-            // of the row are the same object.
-            shadow = PiGlass.floatingShadow,
+            // No shadow: a glass button is the page's blurred body behind a bloom
+            // stroke, and the bar's 64-unit pill shadow would halo a 42dp disc. The
+            // trailing capsule beside it is a `PiGlass.panel`, which draws none either,
+            // so both ends of the row are still the same object.
+            shadow = null,
         ) {
             Icon(
                 imageVector = DrawerGlyph,
@@ -2178,9 +2177,9 @@ private fun ChatPage(
                         backdrop = LocalPiBackdrop.current,
                         material = PiGlass.material(),
                         size = 40.dp,
-                        // The 40dp disc is the header capsule's own object, not a
-                        // bar button: the bar's 64-unit shadow would halo it.
-                        shadow = PiGlass.floatingShadow,
+                        // No shadow: the 40dp disc is a glass button over the transcript,
+                        // and the bar's 64-unit shadow would halo it.
+                        shadow = null,
                         modifier = Modifier
                             // Clear of the transcript's own gutter, and of the scrollbar
                             // the platform draws in the last few dp of the window: the
@@ -5784,8 +5783,8 @@ private fun Composer(
                 // opaque object in the composer's glass vocabulary — beside a glass
                 // frame, glass chips and glass header. It is the library's
                 // `GlassFloatingActionButton` now, cut from the same `PiGlass.material()`
-                // as the frame it sits in: the bloom stroke and the floating shadow are
-                // the objects every other control is made of.
+                // as the frame it sits in: the bloom stroke is what every other control
+                // is made of, and none of them carries a shadow.
                 //
                 // **The action colour is the disc, not a wash on it.** A 22% primary
                 // layer under a primary glyph measured rgb(199,217,244): a pale blue disc
@@ -5847,7 +5846,9 @@ private fun Composer(
                                 if (!actionLive) disabled()
                             },
                         backdrop = LocalPiBackdrop.current,
-                        shadow = GlassShadows.Float,
+                        // No shadow, like every other glass button: the library's `Float`
+                        // is a 24-unit halo that smudges the disc against the frame.
+                        shadow = null,
                         material = actionMaterial,
                         size = 40.dp,
                         fill = actionFill,

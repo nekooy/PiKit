@@ -42,7 +42,6 @@ import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
 import top.yukonga.miuix.kmp.material.GlassMaterials
-import top.yukonga.miuix.kmp.material.GlassShadow
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -469,21 +468,6 @@ fun LightStatusBar() {
  */
 object PiGlass {
 
-    /**
-     * The soft edge under a floating control: small enough not to halo a 32dp chip.
-     *
-     * `GlassIconButton` takes the same value for the header's leading disc, so the two
-     * ends of one row are the same object rather than one shadowed capsule beside one
-     * flat disc.
-     */
-    val floatingShadow: GlassShadow = GlassShadow(
-        color = Color.Black.copy(alpha = 0.04f),
-        offsetX = 0f,
-        offsetY = 1f,
-        radius = 10f,
-        dispersion = 0.5f,
-    )
-
     /** The fill used when the device has no backdrop renderer. */
     @Composable
     fun fill(): Color = MiuixTheme.colorScheme.surfaceContainerHighest
@@ -514,7 +498,8 @@ object PiGlass {
      *
      * The fallback is the old opaque fill clipped to [shape], so every call site keeps a
      * visible control on hardware without the shader. The stroke is the OS4 bloom edge
-     * at the small radius, picked for the theme the same way Miuix's own buttons do.
+     * at the small radius, picked for the theme the same way Miuix's own buttons do. No
+     * shadow is drawn: see the argument below.
      */
     @Composable
     fun panel(
@@ -541,10 +526,16 @@ object PiGlass {
                 light = GlassEdgeStrokes.SmallLight,
                 dark = GlassEdgeStrokes.SmallDark,
             ),
-            // A floating control is small; the panel shadow's 64-unit spread is the
-            // bar/panel shadow and reads as a halo around a 32dp chip. This is the
-            // same silhouette at a floating-control radius.
-            shadow = floatingShadow,
+            // **No shadow.** A glass control is the page's own blurred body behind a
+            // bloom stroke, and a drop shadow under it reads as a grey smudge around the
+            // object rather than as depth: the bar's `Regular` pill shadow (5% black,
+            // 64 units, 2 below) haloes a 44dp disc, and the small floating one this
+            // panel used to pass (4%, 10 units) put the same smudge under every chip
+            // and capsule. Every glass button in the app — the bar's, the chat header's,
+            // the composer's chips and send disc, the drawer's discs and mode switch —
+            // therefore passes `null` or inherits it, and so does every surface cut
+            // from this panel.
+            shadow = null,
             fallback = Modifier.clip(shape).background(fill()),
         )
     }

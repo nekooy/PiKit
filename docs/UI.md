@@ -119,8 +119,8 @@ that cut the last card in two (§13, *The window's last pixels*).
   extends the body's top inset but not the blur band, so pages with a subtitle
   spend their fading tail inside the header. A page without a subtitle keeps the
   compact bar and the same blur behaviour (§13).
-- **Do not clip the `topBar` slot.** Miuix intentionally draws the fading band and
-  button shadows past the measured bar. A settings page that scrolls as a whole uses
+- **Do not clip the `topBar` slot.** Miuix intentionally draws the fading band past
+  the measured bar. A settings page that scrolls as a whole uses
   a `Column(Modifier.settingsPageScroll(padding, scroll))` of `PiSection`s. Like
   `LazyColumn(contentPadding = …)` in the Miuix and Mishka examples, it spends the
   header inset inside the scroll so content can move behind the glass. Horizontal
@@ -210,13 +210,17 @@ The architecture is two levels, and the page owns the lower one:
   value down to the controls.
 - **A floating control** is cut from `PiGlass.panel(shape)`, which calls `glassPanel`
   with `PiGlass.material()` — `GlassMaterials.popupViewGlass` at 28dp — the small OS4
-  edge stroke, the floating-control shadow, and an **opaque** fallback. The material
+  edge stroke, **no shadow**, and an **opaque** fallback. The material
   is load-bearing: `glassPanel` with no material draws the blurred backdrop alone,
   which over an empty page is the page itself, and `puredThinGlass` measured rgb(230)
   on this app's rgb(240) empty page — a hole rather than an object — where the popup
-  material measures rgb(249). Every floating control, including the drawer's mode
-  switch, settings disc and heading discs, uses the same `PiGlass.floatingShadow`;
-  Miuix's `Float` is the 24-unit panel halo and is not a second chip shadow (§13).
+  material measures rgb(249). **A glass button carries no shadow** — not the page
+  bar's `Regular` pill shadow, not the library's `Float` halo and not one of the
+  app's own: `PiPage` passes `buttonShadow = null` for the back arrow and every bar
+  action, and a `GlassIconButton`, `GlassFloatingActionButton` or
+  `GlassSegmentedTabRow` outside the bar passes `shadow = null`. A menu, dialog or
+  sheet is a panel over a scrim rather than a control on the page, and keeps the
+  library's own shadow (§13).
 
 **The red lines** — each is a crash or a visible defect, not a taste:
 
@@ -352,9 +356,9 @@ language row's arc reads as no motion at all. `OverlayDropdownPreference` is ref
 panel rather than a page, so `SessionsScreen` creates its own backdrop with
 `rememberPiBackdrop()` and paints the panel's `background` as the base; the mode switch is
 Miuix's `GlassSegmentedTabRow` with `material = PiGlass.material()` and
-`shadow = PiGlass.floatingShadow`, the settings disc is a `GlassIconButton` with the same
+`shadow = null`, the settings disc is a `GlassIconButton` with the same
 pair, and the heading's selection controls are `GlassIconButton`s sized 40dp — all of
-them sample that layer, use the one floating-control material and shadow, and sit
+them sample that layer, use the one floating-control material and no shadow, and sit
 outside it as siblings, the
 heading's row repeating the panel's insets so the discs land on the same band the plain
 `IconButton`s occupied. The heading itself is the pixel wordmark
