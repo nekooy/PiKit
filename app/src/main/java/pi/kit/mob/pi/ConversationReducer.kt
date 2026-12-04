@@ -71,6 +71,21 @@ sealed interface ChatItem {
         /** pi's own `stopReason` for this message, kept for the menu and the next turn. */
         val stopReason: String? = null,
         override val createdAt: Long = 0L,
+        /**
+         * Whether this message's thinking is over: pi reported `thinking_end`, or the
+         * model started writing text or calling a tool.
+         *
+         * It is deliberately not the message's [status], which leaves
+         * [ReplyStatus.Streaming] only when the whole step ends. Measured on
+         * `real-tool-turn.jsonl` (`openai-completions`): `thinking_end` arrives after
+         * the tool call's arguments have finished streaming, two records before
+         * `message_end`, so a block folded on the status alone stays open through the
+         * tool call and through the answer. The next content block's start is the
+         * earlier sign that the model has stopped thinking — for that adapter, the
+         * only one in time. A message may carry more than one thinking block, and the
+         * next `thinking_start` clears the flag again.
+         */
+        val thinkingDone: Boolean = false,
     ) : ChatItem {
         /** True while a message is still arriving; a stopped answer is not. */
         val isStreaming: Boolean
@@ -531,6 +546,9 @@ object ConversationReducer {
                             error = if (status == ReplyStatus.Error) errorMessage else null,
                             stopReason = stopReason,
                             createdAt = at,
+                            // A stored message's thinking is over by definition; the
+                            // status above already keeps the block folded.
+                            thinkingDone = true,
                         )
                         // The answer is the last message with text, so a later
                         // one replaces an earlier one.
@@ -876,22 +894,30 @@ object ConversationReducer {
         val contentIndex = delta.int("contentIndex") ?: 0
 
         return when (delta.str("type")) {
-            "text_start" -> withUsage
+            // Text, a tool call and `thinking_end` all mean the model has stopped
+            // thinking: see [ChatItem.Assistant.thinkingDone].
+            "text_start" -> withUsage.updateAssistant(key) { it.copy(thinkingDone = true) }
             "text_delta" -> withUsage.updateAssistant(key) {
-                it.copy(text = it.text + delta.str("delta").orEmpty())
+                it.copy(
+                    text = it.text + delta.str("delta").orEmpty(),
+                    thinkingDone = true,
+                )
             }
             // text_end carries the authoritative text for the block.
             "text_end" -> withUsage.updateAssistant(key) {
                 val authoritative = delta.str("content")
                 if (authoritative.isNullOrEmpty()) it else it.copy(text = authoritative)
             }
-            "thinking_start" -> withUsage
+            "thinking_start" -> withUsage.updateAssistant(key) { it.copy(thinkingDone = false) }
             "thinking_delta" -> withUsage.updateAssistant(key) {
                 it.copy(thinking = it.thinking + delta.str("delta").orEmpty())
             }
             "thinking_end" -> withUsage.updateAssistant(key) {
                 val authoritative = delta.str("content")
-                if (authoritative.isNullOrEmpty()) it else it.copy(thinking = authoritative)
+                it.copy(
+                    thinking = if (authoritative.isNullOrEmpty()) it.thinking else authoritative,
+                    thinkingDone = true,
+                )
             }
             "toolcall_start" -> {
                 val id = delta.str("id") ?: "tool-${state.seq}"
@@ -899,6 +925,7 @@ object ConversationReducer {
                     withUsage
                 } else {
                     withUsage
+                        .updateAssistant(key) { it.copy(thinkingDone = true) }
                         .append(
                             ChatItem.Tool(
                                 key = id,
@@ -967,6 +994,7 @@ object ConversationReducer {
                     stopReason = stopReason,
                     text = it.text.ifEmpty { extractContentText(message["content"]) },
                     thinking = it.thinking.ifEmpty { extractThinkingText(message["content"]) },
+                    thinkingDone = true,
                 )
             }
             // Folded in once, at the end of the message: during the stream the

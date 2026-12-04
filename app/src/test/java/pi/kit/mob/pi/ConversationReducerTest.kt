@@ -439,6 +439,60 @@ class ConversationReducerTest {
         assertEquals("weighing options", assistant.thinking)
     }
 
+    /**
+     * The end of the thinking is its own fact, not the step's. `openai-completions`
+     * sends `thinking_end` only after the tool call's arguments are complete
+     * (`real-tool-turn.jsonl`), so the transcript's auto-expanded block has to fold on
+     * the first sign that the model has moved on, while the step is still streaming.
+     */
+    @Test
+    fun `a tool call after the thinking ends it while the step is still streaming`() {
+        val state = fold(
+            """{"type":"message_start","message":{"role":"assistant","content":[],"stopReason":"pending"}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":0}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"weighing options"}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"toolcall_start","contentIndex":1,"id":"call-1","toolName":"bash"}}""",
+        )
+        val assistant = state.assistants().single()
+        assertEquals("weighing options", assistant.thinking)
+        assertEquals(ReplyStatus.Streaming, assistant.status)
+        assertTrue(assistant.thinkingDone)
+    }
+
+    @Test
+    fun `the answer's first token ends the thinking`() {
+        val state = fold(
+            """{"type":"message_start","message":{"role":"assistant","content":[],"stopReason":"pending"}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"weighing options"}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"text_start","contentIndex":1}}""",
+        )
+        assertTrue(state.assistants().single().thinkingDone)
+    }
+
+    @Test
+    fun `thinking_end ends the thinking and a second thinking block opens it again`() {
+        val started = """{"type":"message_start","message":{"role":"assistant","content":[],"stopReason":"pending"}}"""
+        val firstBlock = fold(
+            started,
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":0}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"first"}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":0,"content":"first"}}""",
+        )
+        assertTrue(firstBlock.assistants().single().thinkingDone)
+
+        val secondBlock = fold(
+            started,
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":0}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":"first"}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":0,"content":"first"}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":2}}""",
+            """{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":2,"delta":"second"}}""",
+        )
+        val assistant = secondBlock.assistants().single()
+        assertEquals("firstsecond", assistant.thinking)
+        assertFalse(assistant.thinkingDone)
+    }
+
     @Test
     fun `counts attached images without keeping their payload`() {
         val state = fold(

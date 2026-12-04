@@ -389,7 +389,7 @@ internal object JapaneseStrings : Strings {
         override val chatTitle = "会話タイトルを自動生成"
         override val chatTitleSubtitle = "現在のモデルで新しい会話のタイトルを生成します（通信と少量のトークンを使用）"
         override val thinkingAutoExpand = "思考中は自動で展開"
-        override val thinkingAutoExpandSubtitle = "現在のステップが思考中の間は展開し、完了したら折りたたみます"
+        override val thinkingAutoExpandSubtitle = "思考中は展開し、思考が終わったら折りたたみます"
         override val theme = "テーマ"
         override val themeSystem = "システムに合わせる"
         override val themeLight = "ライト"

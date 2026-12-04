@@ -3375,7 +3375,7 @@ private fun TranscriptCardView(
     avatars: ChatAvatars?,
     /** Whether a finished message draws its date and time underneath. */
     showMessageTime: Boolean,
-    /** Whether the current step's reasoning opens while it streams and folds when it ends. */
+    /** Whether a step's reasoning opens while the model is thinking and folds when it ends. */
     thinkingAutoExpand: Boolean,
     onShowExtras: (PromptExtras) -> Unit,
     onOpenPictures: (PictureTarget) -> Unit,
@@ -4579,7 +4579,7 @@ private fun AssistantBlock(
     text: Strings,
     showReasoning: Boolean = true,
     nested: Boolean = false,
-    /** Whether the current step's reasoning opens while it streams and folds when it ends. */
+    /** Whether a step's reasoning opens while the model is thinking and folds when it ends. */
     thinkingAutoExpand: Boolean = false,
 ) {
     // `rememberSaveable`: a `LazyColumn` disposes the rows that scroll out of its
@@ -4588,26 +4588,30 @@ private fun AssistantBlock(
     // Lazy items are wrapped in a `SaveableStateProvider` keyed by the item's own
     // key, so a saveable value comes back with the item.
     //
-    // Folded until the reader opens it, always. The block used to open *itself* while
-    // the reasoning streamed and fold itself a second after the answer began, on the
-    // theory that watching the model think is the point of having the block. It is
-    // not: it made every turn taller by a screenful of grey reasoning that the reader
-    // had not asked for, it moved everything below it twice per turn — once when it
-    // opened, once when it closed — and it fought the reader who was scrolling while
-    // it did. The row's own label carries the progress (`思考 · 1.2k 字`), and the
-    // block is one tap away.
+    // Folded until the reader opens it, unless the personalization switch — on by
+    // default — opens it. The block used to open *itself* while the reasoning streamed
+    // and fold itself a second after the answer began. What made that wrong was not the
+    // opening but the staying open: it left a screenful of finished grey reasoning under
+    // every tool call the reader had not asked to keep, and it moved everything below it
+    // twice per turn — once when it opened, once when it closed. The switch folds at the
+    // end of the thinking itself, so the block is on screen only while the model is
+    // thinking. The row's own label carries the progress (`思考 · 1.2k 字`), and the
+    // block stays one tap away.
     var showThinking by rememberSaveable(item.key) { mutableStateOf(false) }
 
     // The personalization switch's two moments. The block opens when this step starts
-    // producing reasoning and folds when the step is over; `isNotBlank` is a key
-    // because the first token of thinking arrives after the row itself, and a key on
-    // the text would re-open a block the reader had just closed on every token.
-    LaunchedEffect(item.status, thinkingAutoExpand, item.thinking.isNotBlank()) {
+    // producing reasoning and folds when the thinking ends — pi's `thinking_end`, or the
+    // model's first token of text or tool call — rather than when the step does;
+    // `isNotBlank` is a key because the first token of thinking arrives after the row
+    // itself, and a key on the text would re-open a block the reader had just closed on
+    // every token.
+    LaunchedEffect(item.status, thinkingAutoExpand, item.thinking.isNotBlank(), item.thinkingDone) {
         if (!thinkingAutoExpand) return@LaunchedEffect
         showThinking = shouldExpandThinking(
             enabled = thinkingAutoExpand,
             status = item.status,
             hasThinking = item.thinking.isNotBlank(),
+            thinkingDone = item.thinkingDone,
         )
     }
 
@@ -4725,16 +4729,19 @@ private const val COMPOSER_MAX_LINES = 8
 /**
  * Whether the personalization switch should have this reasoning block open right now.
  *
- * Only the current step's block, and only while it is streaming and has something to show;
- * the moment the step ends the same rule closes it. A block the reader opened by hand is
- * not governed here — this is the automatic state, written on the two edges of a step, not
- * a value the toggle recomputes continuously.
+ * Only the current step's block, and only while its thinking is arriving: the block opens
+ * on the first token, and the moment the thinking is over — `thinkingDone`, which the
+ * reducer sets on `thinking_end` and on the first text or tool call that follows — the
+ * same rule closes it, without waiting for the step to end. A block the reader opened by
+ * hand is not governed here — this is the automatic state, written on the edges of the
+ * thinking, not a value the toggle recomputes continuously.
  */
 internal fun shouldExpandThinking(
     enabled: Boolean,
     status: ReplyStatus,
     hasThinking: Boolean,
-): Boolean = enabled && status == ReplyStatus.Streaming && hasThinking
+    thinkingDone: Boolean,
+): Boolean = enabled && status == ReplyStatus.Streaming && hasThinking && !thinkingDone
 
 /**
  * The room under the composer's frame: the agent's state line and its margins.

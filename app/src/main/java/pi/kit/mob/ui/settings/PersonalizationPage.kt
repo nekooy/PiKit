@@ -228,8 +228,8 @@ internal fun PersonalizationPage(
                         session.settingsStore.update { it.copy(chatTitleEnabled = on) }
                     },
                 )
-                // The reasoning block's own two moments: open while the current step is
-                // thinking, fold once that step finishes. Off by default; the switch is
+                // The reasoning block's own two moments: open while the model is
+                // thinking, fold when the thinking ends. On by default; the switch is
                 // the transcript's only control over how much of the work it shows.
                 SwitchPreference(
                     title = text.settings.thinkingAutoExpand,

@@ -648,15 +648,19 @@ enum class FontSize(val code: String, val scale: Float) {
     /** Whether to ask the current model for a short title from a new conversation's first message (§15). */
     val chatTitleEnabled: Boolean = true,
     /**
-     * Whether the current step's reasoning opens while it streams and folds when it ends.
+     * Whether a step's reasoning opens while the model is thinking and folds when the
+     * thinking ends.
      *
-     * Off by default: a transcript that grows a screenful of reasoning on every tool
-     * call is the behaviour the reasoning row was made a disclosure to avoid. On, a
-     * step whose thinking is arriving is opened and its block follows the newest token;
-     * the block folds when that step finishes, leaving the finished transcript as the
-     * one the reader had before.
+     * On by default: watching the model think is the point of the block, and the block
+     * is gone as soon as the thinking is, so a finished turn is the transcript the
+     * reader had before. It used to be off, because a block that stayed open until the
+     * step ended left a screenful of finished reasoning under every tool call — the
+     * behaviour the reasoning row was made a disclosure to avoid. With it on, a step
+     * whose thinking is arriving is opened and its block follows the newest token; the
+     * block folds on `thinking_end` or on the model's first token of text or tool call,
+     * whichever comes first.
      */
-    val expandThinkingWhileStreaming: Boolean = false,
+    val expandThinkingWhileStreaming: Boolean = true,
     /**
      * The chat prompt the single-document editor stored before presets existed.
      *
@@ -935,7 +939,7 @@ class SettingsStore(context: Context) {
             ),
             lastChatWebAccess = prefs.getBoolean(KEY_LAST_CHAT_WEB_ACCESS, false),
             chatTitleEnabled = prefs.getBoolean(KEY_CHAT_TITLE_ENABLED, true),
-            expandThinkingWhileStreaming = prefs.getBoolean(KEY_EXPAND_THINKING_WHILE_STREAMING, false),
+            expandThinkingWhileStreaming = prefs.getBoolean(KEY_EXPAND_THINKING_WHILE_STREAMING, true),
             chatSystemPrompt = chatSystemPrompt(),
             language = Lang.fromCode(prefs.getString(KEY_LANGUAGE, null)),
             openNewOnLaunch = prefs.getBoolean(KEY_OPEN_NEW_ON_LAUNCH, true),
@@ -1167,7 +1171,7 @@ class SettingsStore(context: Context) {
             ),
             lastChatWebAccess = prefs.getBoolean(KEY_LAST_CHAT_WEB_ACCESS, false),
             chatTitleEnabled = prefs.getBoolean(KEY_CHAT_TITLE_ENABLED, true),
-            expandThinkingWhileStreaming = prefs.getBoolean(KEY_EXPAND_THINKING_WHILE_STREAMING, false),
+            expandThinkingWhileStreaming = prefs.getBoolean(KEY_EXPAND_THINKING_WHILE_STREAMING, true),
             chatSystemPrompt = chatSystemPrompt(),
             language = Lang.fromCode(prefs.getString(KEY_LANGUAGE, null)),
             openNewOnLaunch = prefs.getBoolean(KEY_OPEN_NEW_ON_LAUNCH, true),

@@ -398,7 +398,7 @@ internal object EnglishStrings : Strings {
         override val chatTitle = "Generate conversation titles"
         override val chatTitleSubtitle = "Name new conversations with the current model (uses the network and a few tokens)"
         override val thinkingAutoExpand = "Expand thinking while it streams"
-        override val thinkingAutoExpandSubtitle = "Open the current step's reasoning while it thinks, and fold it when the step ends"
+        override val thinkingAutoExpandSubtitle = "Open a step's reasoning while the model is thinking, and fold it when the thinking ends"
         override val theme = "Theme"
         override val themeSystem = "Follow system"
         override val themeLight = "Light"

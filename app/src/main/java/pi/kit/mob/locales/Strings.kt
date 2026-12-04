@@ -1074,10 +1074,11 @@ interface Strings {
         val chatTitleSubtitle: String
 
         /**
-         * Whether a step's reasoning opens while it streams and folds when it ends.
+         * Whether a step's reasoning opens while the model is thinking and folds when
+         * the thinking ends.
          *
          * The two halves are one switch because they are one behaviour: the block is
-         * opened to watch it think, and left open after the step ends it would be a
+         * opened to watch it think, and left open after the thinking ends it would be a
          * screenful of finished reasoning the reader never asked to keep.
          */
         val thinkingAutoExpand: String

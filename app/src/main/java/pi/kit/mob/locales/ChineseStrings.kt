@@ -391,7 +391,7 @@ internal object ChineseStrings : Strings {
         override val chatTitle = "自动生成对话标题"
         override val chatTitleSubtitle = "用当前模型为新对话生成简短标题，会联网并消耗少量 token"
         override val thinkingAutoExpand = "思考时自动展开"
-        override val thinkingAutoExpandSubtitle = "当前步骤在思考时展开显示，该步骤完成后自动折叠"
+        override val thinkingAutoExpandSubtitle = "模型思考时展开显示，思考结束后自动折叠"
         override val theme = "主题"
         override val themeSystem = "跟随系统"
         override val themeLight = "浅色"
