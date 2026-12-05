@@ -458,21 +458,26 @@ Two row rules are behaviour rather than taste:
   because pinning, deleting, or reloading can move or dispose the lazy item during exit.
 
   Point and row context menus keep Miuix's logical-end fit against the safe window.
-  `Auto` brings the panel in at 96% of its settled size, growing the last 4% from the
-  anchor's corner while it rises 6dp and its 200 ms row fade and 40 px opening blur
-  run. Miuix's `GlassPopup` grows a 15%-wide, 0.2-ratio capsule, and that is the right
-  gesture for a menu anchored to a control; measured at a press point on the 720px
-  emulator, its first frame is a 39dp capsule holding a 0.15-scaled five-row menu
-  under the 40 px blur — a thumbnail of text that reads as a broken preview, not as
-  the menu. The 4% grow and 6dp rise keep the direction without drawing that frame.
+  `Auto` pops the panel out of its anchor: the first frame is 86% of the settled
+  rectangle, grown on `GlassMotion.scaleIn` — the library's "a surface appearing with
+  a scale" spring, which overshoots a little — while it travels the last 8dp and its
+  rows fade in on the 80 ms `fadeIn`. **The rows are not blurred.** An earlier version
+  copied `GlassPopup`'s 40 px content blur and cleared it over 200 ms; at 10x animation
+  scale its first third was a fog of text with only the icons half readable, which is
+  the one thing a menu may not be on the frame a reader looks at it. Miuix's
+  `GlassPopup` grows a 15%-wide, 0.2-ratio capsule, and that is the right gesture for
+  a menu anchored to a control; measured at a press point on the 720px emulator, its
+  first frame is a 39dp capsule holding a 0.15-scaled five-row menu — a thumbnail of
+  text that reads as a broken preview, not as the menu. 86% keeps the panel legible
+  from its first frame while the scale and the 8dp travel still say where it came from.
 
-  An earlier version used a size ramp on exit and blurred the departure too. That left
-  the rows gone after their 150 ms fade while an empty, smeared shell kept shrinking on
-  a roughly 300 ms spring. The exit now runs `GlassMotion.popupExit` (0.95 damping,
-  0.2 response) and sets its blur to zero, so the silhouette is gone before the row
-  fade finishes. The same transition state reverses an interrupted opening or closing
-  in place; the menu is non-interactive from dismissal, while its content and scroll
-  offset stay in the exit image.
+  The exit runs `GlassMotion.popupExit` (0.95 damping, 0.2 response) over the same
+  geometry, so the silhouette is gone before the 150 ms `fadeOut`. An earlier version
+  used a size ramp on exit and blurred the departure too; that left the rows gone after
+  their fade while an empty, smeared shell kept shrinking on a roughly 300 ms spring.
+  The same transition state reverses an interrupted opening or closing in place; the
+  menu is non-interactive from dismissal, while its content and scroll offset stay in
+  the exit image.
 
   A menu that grows out of its control carries the rows at the settled panel's size and
   scales them into the frame, and **a scaled layer scales its clip with it**: clipping

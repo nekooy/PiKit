@@ -54,13 +54,13 @@ import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
  *
  * ## Motion and placement follow the trigger
  *
- * Context menus keep Miuix's safe-area fit and logical-end alignment, and open as the
- * library's `GlassPopup`: a 15%-wide, 0.2-height capsule at the row's end edge grows into
- * the settled panel on `GlassMotion.popupMorph`, while the rows arrive on the 200 ms fade
- * and clear a 40 px blur. The exit runs the faster `popupExit` spring and has no blur, so
- * the silhouette is gone before the row fade finishes. An earlier edge reveal used the
- * entry spring for both directions and blurred the exit; that left an empty, smeared shell
- * shrinking after its rows had gone.
+ * Context menus keep Miuix's safe-area fit and logical-end alignment. They are a surface
+ * popping out of their row: from 86% of the settled rectangle on `GlassMotion.scaleIn`,
+ * travelling the last 8dp while the rows fade in on the 80ms `fadeIn`. The rows are sharp
+ * from the first frame; the old opening blurred them from 40px to zero, which read as a
+ * fog of text rather than a menu. Miuix's `GlassPopup` starts at a 15%-wide capsule, but
+ * at a press point that is a thumbnail of text and was measured and rejected. The exit
+ * runs the faster `popupExit` spring, so the silhouette is gone before the row fade ends.
  *
  * The composer and a glass icon button still morph from their measured trigger. The
  * composer's endpoint is a viewport above it, so the menu cannot open over its input

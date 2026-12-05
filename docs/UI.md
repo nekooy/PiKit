@@ -309,13 +309,14 @@ ControlChip(
   drawer share this host so a drawer menu is above the translated chat card too.
   Do not draw an unhosted menu in place: a list item offers unbounded height.
 - **Point and row context menus** use `Auto`: Miuix's logical-end fit against safe
-  window bounds. The panel comes in at 96% of its settled size, growing 4% from the
-  anchor's corner while it rises the last 6dp and its rows fade in; the opening's
-  40 px blur clears on the same 200 ms. Closing runs the faster `popupExit` spring so
-  the silhouette is gone before the row fade ends, and the exit has no blur. A
-  `GlassPopup`-style 15%-wide capsule was measured here and rejected: with a
-  press-point anchor its first frame is a 39dp thumbnail of the rows under a 40 px
-  blur, not a control-sized menu. Geometry is read in the panel's graphics layer and
+  window bounds. The panel pops out of its anchor at 86% of its settled size, grows
+  on the library's `scaleIn` spring — a little overshoot — travels the last 8dp and
+  fades its rows in on the 80 ms `fadeIn`. **The rows are sharp from the first
+  frame**: an opening that blurred them from 40 px over 200 ms read as a fog of text
+  at 10x animation scale. Closing runs `popupExit` so the silhouette is gone before
+  the row fade ends. A `GlassPopup`-style 15%-wide capsule was measured here and
+  rejected: with a press-point anchor its first frame is a 39dp thumbnail of the
+  rows, not a control-sized menu. Geometry is read in the panel's graphics layer and
   layout, not in row measurement or composition. History snapshots the inset row
   bounds on hold; transcript menus keep their press-point anchor.
 - **Composer menus** use `Above`: they grow from the measured trigger and settle above

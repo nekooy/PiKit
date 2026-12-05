@@ -407,10 +407,10 @@ rather than composed at its trigger. The host records the scene and draws menus 
 separate full-window sibling. Chat and history share that host: a lazy history row has
 unbounded height and the in-place fallback crashed in `GlassPopupSurface`.
 `tools/check-ui.py` refuses the old panels, the old preference rows and a `GlassPopup`
-or `GlassTransformPopup` composed anywhere but the kit. Context menus open as Miuix's
-`GlassPopup` edge reveal (15% start width on `popupMorph`, a 40px blur clearing) and close
-on the faster `popupExit` spring without blur; history registers at the drawer and snapshots
-the row bounds at hold.
+or `GlassTransformPopup` composed anywhere but the kit. Context menus pop out of their
+anchor at 86% of the settled rectangle on `scaleIn`, travel the last 8dp and fade their
+rows in over 80 ms **with the rows sharp from the first frame**; they close on the faster
+`popupExit` spring. History registers at the drawer and snapshots the row bounds at hold.
 Glass icon buttons morph from the button. The composer's chips and toolbar use
 `PiPopupPlacement.Above` to morph from the real trigger to a viewport above it despite
 the IME. These menus release touch as soon as dismissal starts.

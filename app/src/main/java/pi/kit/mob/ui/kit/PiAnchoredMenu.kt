@@ -2,7 +2,6 @@ package pi.kit.mob.ui.kit
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.ScrollState
@@ -115,7 +114,7 @@ internal fun BoxScope.PiAnchoredMenu(
     if (!active) return
 
     val opacity = transition.animateFloat({
-        if (morph) GlassMotion.transformIconMaterial(targetState) else GlassMotion.popupMorphFade(targetState)
+        if (morph) GlassMotion.transformIconMaterial(targetState) else popupFadeSpec(targetState)
     }, label = "opacity") { if (it) 1f else 0f }
     val geometry = if (morph) {
         transition.animateFloat({ GlassMotion.transformBounds(targetState) }, label = "bounds") { if (it) 1f else 0f }
@@ -123,29 +122,23 @@ internal fun BoxScope.PiAnchoredMenu(
     val center = if (morph) {
         transition.animateFloat({ GlassMotion.transformCenter(targetState) }, label = "center") { if (it) 1f else 0f }
     } else null
-    // A point or row context menu comes in at 96% of its settled size, grows the last
-    // 4% from the anchor's corner and rises the last 6dp. Miuix's `GlassPopup` grows
-    // from a 15%-wide capsule, but that is a gesture for a menu anchored to a
-    // *control*: with a press-point anchor the first frame is a 39dp capsule holding
-    // a 0.15-scaled five-row menu under a 40px blur — measured on the 720px emulator,
-    // a thumbnail of text rather than a panel. The small grow keeps the menu's own
-    // objecthood without drawing that thumbnail.
+    // A point or row context menu is a surface that pops out of the row it belongs
+    // to: its material grows from 86% of its settled rectangle on the library's
+    // `scaleIn` spring — the one spring meant for "a surface appearing with a scale" —
+    // so it overshoots a little and settles, while the rows fade in on the 80ms
+    // `fadeIn` ramp. The panel keeps its settled size and moves the last 8dp from the
+    // anchor. The previous version grew only the last 4% under a 40px content blur
+    // over 200ms; read at 10x animation scale, its first third was a fog of text
+    // rather than a menu arriving.
     val pop = if (morph) {
         null
     } else {
-        // The open uses the library's popup spring; the close uses its faster exit
-        // spring, so the silhouette is gone before the 150 ms row fade has finished.
         transition.animateFloat({
-            popupProgressSpec(entering = targetState)
+            if (targetState) GlassMotion.scaleIn() else GlassMotion.popupExit()
         }, label = "pop") { if (it) 1f else 0f }
     }
-    val sharpness = if (morph) {
-        null
-    } else {
-        transition.animateFloat({ GlassMotion.popupMorphBlur() }, label = "sharpness") { if (it) 1f else 0f }
-    }
     val rows = if (morph) {
-        transition.animateFloat({ GlassMotion.transformContentMaterial(targetState) }, label = "rows") { if (it) 1f else 0f }
+        transition.animateFloat({ popupFadeSpec(targetState) }, label = "rows") { if (it) 1f else 0f }
     } else opacity
     val dismiss by rememberUpdatedState(onDismissRequest)
     BackHandler(enabled = open) { dismiss() }
@@ -235,21 +228,15 @@ internal fun BoxScope.PiAnchoredMenu(
                 // `alignTop` for the vertical one.
                 val contextPlacement = contextMenuPlacement(trigger, size, safe, margin, direction)
                 val settled = contextPlacement.bounds
-                // The context menu is a nearly settled panel from its first visible
-                // frame: it grows 4%, rises 6dp from the anchor and fades in, with the
-                // opening's blur clearing over the same 200 ms. A 15% capsule ramp was
-                // tried and rejected — with a press point as the anchor its first frame
-                // is a capsule holding a blurred thumbnail of the rows, which reads as
-                // a broken preview rather than as a menu coming out of the page.
-                val reveal = pop?.value?.coerceIn(0f, 1f) ?: 1f
-                val frame = popupRevealBounds(settled, trigger, safe, 6.dp.toPx(), reveal)
-                // A 4% grow pinned to the anchor's own corner keeps the panel from
-                // appearing as a rectangle laid over the page, without shrinking the
-                // rows into a thumbnail. The surface reaches full opacity in roughly
-                // 50ms (the rows still take the library's 200ms), so the first frame
-                // is a nearly settled glass panel rather than page text showing
-                // through a ghost.
-                val grow = 0.96f + 0.04f * reveal
+                // The context menu grows from 86% to its settled rectangle on a spring
+                // that overshoots, and travels the last 8dp from the anchor. The surface
+                // reaches full opacity in about 20ms (`fadeIn` is 80ms linear, multiplied
+                // here so the panel is opaque while it is still moving), and the rows are
+                // never blurred: a menu's text is the one thing a reader has to read on
+                // its first frame.
+                val reveal = pop?.value ?: 1f
+                val frame = popupRevealBounds(settled, trigger, safe, CONTEXT_MENU_REVEAL_TRAVEL.toPx(), reveal)
+                val grow = (CONTEXT_MENU_REVEAL_SCALE + (1f - CONTEXT_MENU_REVEAL_SCALE) * reveal).coerceAtLeast(0f)
                 val originX = if (direction == LayoutDirection.Ltr) 1f else 0f
                 val originY = if (contextPlacement.alignTop) 0f else 1f
                 val background = children[0].measure(
@@ -280,14 +267,6 @@ internal fun BoxScope.PiAnchoredMenu(
                         transformOrigin = TransformOrigin(originX, originY)
                         scaleX = grow
                         scaleY = grow
-                        // Blur belongs to the opening only: on exit it smears the
-                        // disappearing rows into a ghost over the page.
-                        val blur = if (open) {
-                            (1f - (sharpness?.value ?: 1f)) * GlassMotion.POPUP_MORPH_BLUR_PX
-                        } else {
-                            0f
-                        }
-                        renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
                         clip = true
                         this.shape = shape
                     }
@@ -335,8 +314,6 @@ internal fun BoxScope.PiAnchoredMenu(
                     scaleY = scale
                     val fraction = rows.value.coerceIn(0f, 1f)
                     alpha = fraction
-                    val blur = if (anchorContent != null) GlassMotion.TRANSFORM_BLUR_PX * (1f - fraction) else 0f
-                    renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
                     // The clip is the **frame**, written in the rows' own unscaled space: a
                     // layer scales its clip with it, so the settled panel's own outline
                     // (which is what `clip = true` with the panel's shape gave) is the
@@ -399,21 +376,21 @@ internal fun BoxScope.PiAnchoredMenu(
     }
 }
 
+/** The library's fast popup fade: 80ms in so the surface is legible while it moves. */
+private fun popupFadeSpec(entering: Boolean) =
+    if (entering) GlassMotion.fadeIn() else GlassMotion.fadeOut()
+
 /**
- * The popup progress spring with a sub-pixel finish.
+ * The first frame of a context menu, as a share of its settled rectangle.
  *
- * `SpringSpec`'s default Float threshold is 1% of the range; on a 480px menu that is
- * 4.8px, which the animation would otherwise snap in one frame at the end of the pop.
- * 0.001 of the range is below half a pixel for any menu this app draws.
+ * 86% is small enough to read as a surface unfolding out of the row, and far from the
+ * 15% capsule Miuix's `GlassPopup` starts at, which at a press point is a thumbnail of
+ * text rather than a panel. The `scaleIn` spring carries it a little past 1 and back.
  */
-private fun popupProgressSpec(entering: Boolean): SpringSpec<Float> {
-    val base = if (entering) GlassMotion.popupMorph() else GlassMotion.popupExit()
-    return SpringSpec(
-        dampingRatio = base.dampingRatio,
-        stiffness = base.stiffness,
-        visibilityThreshold = 0.001f,
-    )
-}
+private const val CONTEXT_MENU_REVEAL_SCALE = 0.86f
+
+/** How far a context menu travels from its anchor while it unfolds. */
+private val CONTEXT_MENU_REVEAL_TRAVEL = 8.dp
 
 /**
  * The frame as a clip in the rows' own unscaled space.
