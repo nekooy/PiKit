@@ -510,9 +510,10 @@ takes the same padding (§9.2).
   row is silent, because it changes nothing.
 - **A list row never paints its own press; the menu it opens lights it instead.**
   The drawer's rows carry no press indication — the hold answers with the platform
-  long-press haptic, and the row whose menu is open is lit with `PiTone.inset()`
-  (§13). A press light that follows the finger is right on a button and wrong on a
-  row whose gesture opens a panel over itself.
+  long-press haptic, and the row whose menu is open is lit with `PiTone.inset()`;
+  that fill stays until the menu's exit finishes and leaves on `navContent` (§13).
+  A press light that follows the finger is right on a button and wrong on a row
+  whose gesture opens a panel over itself.
 - **A tool call is a step, not a card.** An answer's intermediate work — tool
   calls and the assistant's own thinking fragments — is drawn by `StepGroup` as one
   list under the turn band: a 1dp rule at 8dp and a 24dp text column indented from the

@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,6 +99,8 @@ internal fun BoxScope.PiAnchoredMenu(
     sizing: GlassPopupSizing,
     below: Float = 0f,
     anchorContent: (@Composable () -> Unit)? = null,
+    /** Called once the exit animation has finished and the panel is no longer drawn. */
+    onDismissed: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val trigger = anchor.bounds
@@ -112,6 +115,16 @@ internal fun BoxScope.PiAnchoredMenu(
     if (anchorContent != null) {
         SideEffect { anchor.contentHidden = active }
         DisposableEffect(anchor) { onDispose { anchor.contentHidden = false } }
+    }
+    val dismissed by rememberUpdatedState(onDismissed)
+    var wasActive by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (active) {
+            wasActive = true
+        } else if (wasActive) {
+            wasActive = false
+            dismissed()
+        }
     }
     if (!active) return
 

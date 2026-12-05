@@ -1,6 +1,7 @@
 package pi.kit.mob.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -474,6 +475,7 @@ fun SessionsScreen(
             show = rowMenuOpen && open,
             onDismissRequest = { rowMenuOpen = false },
             anchor = rowMenuAnchor,
+            onDismissed = { rowMenuTarget = null },
         ) {
             PiMenuRow(
                 title = text.sessions.rename,
@@ -726,7 +728,11 @@ fun SessionsScreen(
                             if (item.path != activeSessionFile) onOpenConversation(item)
                             onOpened()
                         },
-                        menuPath = rowMenuTarget?.item?.path?.takeIf { rowMenuOpen && open },
+                        // The row stays lit until the panel's exit has finished: the
+                        // menu is the row's action surface, and a subject that loses
+                        // its highlight while the panel is still folding away reads
+                        // as two unrelated animations.
+                        menuPath = rowMenuTarget?.item?.path?.takeIf { open },
                         onMenu = { item, bounds ->
                             if (open) {
                                 rowMenuTarget = HistoryMenuTarget(item, modeOf(item.path))
@@ -1437,6 +1443,14 @@ private fun ConversationRow(
             onMenu(bounds)
         }
     }
+    // The row's fill is a state, not a press; it arrives and leaves on the library's
+    // `navContent` colour clock so the menu leaving does not switch its subject off
+    // in one frame.
+    val fill by animateColorAsState(
+        targetValue = if (current || actionsUp) PiTone.inset() else Color.Transparent,
+        animationSpec = GlassMotion.navContent(),
+        label = "rowFill",
+    )
 
     // Let the inset wrapper own the gutter. The inner node reports the visible card.
     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(modifier)) {
@@ -1455,7 +1469,7 @@ private fun ConversationRow(
                     // is a menu with no subject — and it is the same wash rather than a
                     // second one, because a list has one answer to "which conversation"
                     // and it must not have two shades of it.
-                    color = if (current || actionsUp) PiTone.inset() else Color.Transparent,
+                    color = fill,
                     cornerRadius = ROW_CORNER,
                 )
                 .semantics {

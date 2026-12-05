@@ -963,7 +963,10 @@ no indication at all now, and the hold answers with the platform's long-press ha
 same answer the transcript settled on (§7.3). What is lit instead is the row itself, for as
 long as its menu is open: measured in the light scheme under the same dim, that row reads
 rgb(160) where its neighbours read rgb(178), which is `inset`'s 10% of the ink with the
-scrim over it.
+scrim over it. The fill arrives and leaves on the library's `navContent` colour clock,
+and it stays lit until the menu's exit animation has finished: the menu is the row's
+action surface, so a subject that lost its highlight while the panel was still folding
+away read as two unrelated animations.
 
 **The row's menu is anchored on the row, not on the press point.** The four actions
 belong to the conversation. A point anchor changed placement with the reader's grip.

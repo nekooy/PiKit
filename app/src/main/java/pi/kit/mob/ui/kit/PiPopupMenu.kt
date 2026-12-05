@@ -126,6 +126,7 @@ fun PiPopupMenu(
     anchor: PiMenuAnchor,
     placement: PiPopupPlacement = PiPopupPlacement.Auto,
     sizing: GlassPopupSizing = GlassPopupSizing(),
+    onDismissed: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     RegisterPiPopup(anchor) { backdrop ->
@@ -136,6 +137,7 @@ fun PiPopupMenu(
             placement = placement,
             backdrop = backdrop,
             sizing = sizing,
+            onDismissed = onDismissed,
             content = content,
         )
     }
@@ -161,6 +163,7 @@ fun PiPopupMenu(
     anchor: PiGlassMenuAnchor,
     anchorContent: @Composable () -> Unit,
     openBelow: Float = 0f,
+    onDismissed: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     RegisterPiPopup(anchor) { backdrop ->
@@ -173,6 +176,7 @@ fun PiPopupMenu(
             sizing = GlassPopupSizing(),
             below = openBelow,
             anchorContent = anchorContent,
+            onDismissed = onDismissed,
             content = content,
         )
     }
