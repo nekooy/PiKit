@@ -888,6 +888,15 @@ radius there would cut the screen's own corners. The card carries a shadow, but 
 a `graphicsLayer` elevation: that shadow is directional (light from the top) and would
 be deeper below the card than above it. It is a zero-offset `dropShadow` on a sibling
 that repeats the card's translation and scale, so the halo at the seam is symmetric.
+It is three concentric layers (96dp at 20%, 56dp at 30%, 32dp at 50% of the strength)
+rather than one: `dropShadow` pads its bitmap by exactly the blur radius and the
+Gaussian tail is cut off at that edge, which read as a line where the gradient
+stopped — the previous 24dp shadow stepped from 245 to 247 over the last two pixels of
+its radius. Each layer's boundary now sits under the next larger layer's tail, and the
+profile fades over about 85dp with no step above two levels. The strength follows the
+surface the shadow is cast on: 0.20 over the light scheme's #F7F7F7 and 0.52 over the
+dark scheme's #242424, where the old 0.18 measured only three levels (36→33) and read
+as no shadow at all.
 The shadow is either off (at rest, where the page is the window and has no edge to lift
 from) or at its full depth; fading it with progress kept the seam flat for most of the
 drag and made the halo pop out only in the last frames. What changes instead is the

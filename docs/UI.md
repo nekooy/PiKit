@@ -406,8 +406,10 @@ conversation while the drawer is out — is cut at its own figure, `PAGE_CARD_CO
 (40dp) in `ChatScreen.kt`: it is the size of the window, so its corner is a step above
 the menus' `PiCorner.popup` rather than one of the page's cards. It also carries a
 zero-offset, symmetric shadow (`dropShadow` in its own transformed sibling, not the
-card's clipped layer), so the seam against the drawer has the same depth above and
-below the card (§13, *Navigation*).
+card's clipped layer) laid in three concentric layers whose tails cover each other's
+bitmap edge, so the seam fades to zero instead of ending on a line; the strength is
+higher in the dark scheme, where black over #242424 leaves only 36 levels to work with
+(§13, *Navigation*).
 
 **A hand-drawn rectangular surface uses the squircle modifiers, not
 `RoundedCornerShape`.** A `clip(RoundedCornerShape(20.dp))` beside a Miuix card is a

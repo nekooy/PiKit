@@ -122,6 +122,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -485,6 +486,13 @@ internal fun ChatScreen(
     // last frame of a close, which recomposed the whole drawer exactly as the spring
     // landed — the other half of the end-of-animation hitch.
     val drawerVisible = drawer.open
+    // A black shadow over the dark scheme's #242424 ground has only 36 levels to work
+    // with, so the light scheme's alpha that reads there as depth reads here as almost
+    // nothing. The alpha is picked from the surface the shadow is cast on rather than
+    // from the system's night mode, because the app's own theme choice may disagree
+    // with the platform's.
+    val cardShadowAlpha =
+        if (MiuixTheme.colorScheme.surface.luminance() < 0.5f) 0.52f else 0.20f
     // The card's corner is read at draw time from the drawer's own progress, so the
     // silhouette rounds as the page becomes a card instead of snapping to 40dp on the
     // first pixel of the drag. One shape object serves the card and the shadow so the
@@ -1024,6 +1032,15 @@ internal fun ChatScreen(
         // purpose: the light has no direction here, so the halo above and below the
         // card is the same depth.
         //
+        // Three concentric layers, not one: `dropShadow` renders its blur into a bitmap
+        // padded by exactly the blur radius, so a single layer's tail is cut off at that
+        // boundary and a long straight seam shows the line where the gradient stops. The
+        // radii are spaced so each layer's boundary falls under the next larger layer's
+        // tail — 96dp at 20%, 56dp at 30%, 32dp at 50% of the strength — and the
+        // outermost boundary is a fraction of a level. Measured against the previous
+        // 24dp shadow, which stepped from 245 to 247 in the last two pixels of its
+        // radius, this fades over about 84dp with no step above two levels.
+        //
         // Its alpha is binary while the card is being a card: the elevation does not
         // change between "a third out" and "fully out", and fading it with progress
         // made the halo appear only in the last frames of the drag — the seam stayed
@@ -1046,9 +1063,27 @@ internal fun ChatScreen(
                 .dropShadow(
                     shape = cardShape,
                     shadow = Shadow(
-                        radius = 24.dp,
+                        radius = 96.dp,
                         color = Color.Black,
-                        alpha = 0.18f,
+                        alpha = cardShadowAlpha * 0.20f,
+                        offset = DpOffset.Zero,
+                    ),
+                )
+                .dropShadow(
+                    shape = cardShape,
+                    shadow = Shadow(
+                        radius = 56.dp,
+                        color = Color.Black,
+                        alpha = cardShadowAlpha * 0.30f,
+                        offset = DpOffset.Zero,
+                    ),
+                )
+                .dropShadow(
+                    shape = cardShape,
+                    shadow = Shadow(
+                        radius = 32.dp,
+                        color = Color.Black,
+                        alpha = cardShadowAlpha * 0.50f,
                         offset = DpOffset.Zero,
                     ),
                 ),
