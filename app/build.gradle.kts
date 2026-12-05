@@ -317,8 +317,8 @@ dependencies {
     // the theme engine, the preference rows the settings pages are built from, the
     // icons, and the window-level dialogs and sheets. Miuix is a Compose
     // Multiplatform library whose Android artifacts target the androidx.compose
-    // 1.13 line this build already resolves through compose-bom 2026.11.01, and its
-    // Kotlin metadata is 2.4.21 against this project's 2.4.21.
+    // 1.13 line this build already resolves through compose-bom 2026.12.00, and its
+    // Kotlin metadata is 2.4.21 against this project's 2.5.0.
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
     implementation(libs.miuix.icons)

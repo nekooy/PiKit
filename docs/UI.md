@@ -36,7 +36,7 @@ patterns the change touches.
   a progressive-blur header for `GlassBottomSheet`, a smoother top bar scrim, a 32dp
   default band overhang, and fixes to glass colour contrast, predictive back and
   bottom-sheet overscroll. It targets Compose Multiplatform 1.13.0-rc01; this project resolves
-  the stable **Compose 1.13.0** line through BOM 2026.11.01, which is API-compatible
+  the stable **Compose 1.13.1** line through BOM 2026.12.00, which is API-compatible
   with the candidate the library was compiled against.
   **The newest release is 0.9.5-rc04** (2026-12-03), and the rules below about what a
   glass control draws are checked against *its* component pages: the shadow defaults are
@@ -44,9 +44,10 @@ patterns the change touches.
   `GlassBottomSheet`'s `progressiveBlur` default from
   `true` to `false`, which is why `PiSheet` states `false` rather than relying on the
   pinned release's default. The pin is not moved by this note: rc03 removed
-  `miuix-icons` and `miuix-glass-icons` in favour of `miuix-icons-symbol` and rc04 needs
-  Kotlin 2.5.0, so the bump is its own change (docs/MAINTAINING.md, *Periodically*).
-- Compose **BOM 2026.11.01** (the 1.13 line), Kotlin **2.4.21**. So: `computedStateOf`
+  `miuix-icons` and `miuix-glass-icons` in favour of `miuix-icons-symbol`, whose
+  `VariableSymbol` API would rewrite every icon call site, so the bump is its own
+  change (docs/MAINTAINING.md, *Periodically*).
+- Compose **BOM 2026.12.00** (Compose 1.13.1), Kotlin **2.5.0**. So: `computedStateOf`
   replaces `derivedStateOf`; `CapturedAnimatedVisibility` is available, but the two
   cross-fades (`PiOverlays`' toast, `ChatPictures`' chrome) keep `AnimatedVisibility`
   because they animate a child that is already composed and the captured variant is

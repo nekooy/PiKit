@@ -103,7 +103,7 @@ STAGING_ROOT = BUILD_ROOT / "staging"
 #: Bootstrap release pinned by this project. A newer tag is a periodic bump —
 #: MAINTAINING's table carries the apt-index comparison and the device pass that
 #: go with one — then rebuild.
-BOOTSTRAP_TAG = "bootstrap-2026.11.15-r1+apt.android-7"
+BOOTSTRAP_TAG = "bootstrap-2026.11.29-r1+apt.android-7"
 
 #: Termux apt repository. `Packages.xz` does not exist; `.bz2` is the smallest.
 APT_BASE = "https://packages.termux.dev/apt/termux-main"
@@ -201,15 +201,19 @@ WEB_EXTENSION_RELATIVE = "/".join((*WEB_EXTENSION_ROOT, "node_modules", WEB_EXTE
 WEB_EXTENSION_SOURCE = "tools/pikit-web.ts"
 WEB_EXTENSION_METADATA = "share/pikit/web.json"
 
-#: The one dependency floor that survives in the pi tree. `undici` is an exact
-#: pin of pi's own; an advisory below it is not something a rebuild should fix by
-#: accident. The extension no longer brings an express/ajv/MCP dependency tree, so
-#: the body-parser/fast-uri/hono floors that existed for `pi-web-access` are gone.
+#: The dependency floors that survive in the pi tree. A floor is not a rebuild
+#: fixing an advisory by accident: it keeps a cached tree from resolving below the
+#: line the advisory names, until pi itself moves. The extension no longer brings an
+#: express/ajv/MCP dependency tree, so the body-parser/fast-uri/hono floors that
+#: existed for `pi-web-access` are gone.
 PACKAGE_OVERRIDES = {
     # pi 1.6.0 pins 8.12.4 itself; the floor keeps a cached tree from resolving
     # below the advisory-fixed line. GHSA-4qv8-2p9j-2685 / GHSA-f72v-6w45-q472 /
     # GHSA-xjj6-f33q-929c name >=8.12.2 fixed.
     "undici": "8.12.4",
+    # pi 1.8.0 pins 11.0.9; GHSA-3924-r96c-gp9w names 11.0.6–11.0.9 vulnerable, and
+    # 11.0.10 is the first fixed release on the same line.
+    "minimatch": "11.0.10",
 }
 
 #: The content layer: the archive of it, the manifest that says what it owns,
