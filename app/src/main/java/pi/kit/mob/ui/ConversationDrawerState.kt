@@ -59,6 +59,19 @@ internal class ConversationDrawerState {
         return motion
     }
 
+    /**
+     * Compose the drawer's list before the first pull.
+     *
+     * `reachable` used to be raised inside [beginDrag], which put the whole history
+     * page's first composition and first text layout into the first frames of the
+     * gesture — measured on the 720px emulator, two 200–250ms frames at the start of
+     * a cold swipe. The page is warm, invisible and hit-testable-free once raised, so
+     * the open animation only moves what is already there.
+     */
+    fun prewarm() {
+        reachable = true
+    }
+
     fun dragBy(owner: Long, dx: Float) {
         if (activeDrag == owner && width > 0) {
             progress = (progress + dx / width).coerceIn(0f, 1f)

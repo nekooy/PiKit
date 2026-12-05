@@ -405,12 +405,17 @@ glass renderer's `GlassShape` carries its own corner smoothing, so a glass panel
 already continuous-cornered. The one surface larger than that family — the
 conversation while the drawer is out — is cut at its own figure, `PAGE_CARD_CORNER`
 (40dp) in `ChatScreen.kt`: it is the size of the window, so its corner is a step above
-the menus' `PiCorner.popup` rather than one of the page's cards. It also carries a
-zero-offset, symmetric shadow (`dropShadow` in its own transformed sibling, not the
-card's clipped layer) laid in three concentric layers whose tails cover each other's
-bitmap edge, so the seam fades to zero instead of ending on a line; the strength is
-higher in the dark scheme, where black over #242424 leaves only 36 levels to work with
-(§13, *Navigation*).
+the menus' `PiCorner.popup` rather than one of the page's cards, and that radius starts
+at the display's own rounded corner rather than at zero so the first moving frame
+continues the platform's mask. It also carries a
+zero-offset, symmetric shadow in its own transformed sibling (not the card's clipped
+layer): a RuntimeShader evaluates a rounded-rect distance field and a Gaussian tail
+per pixel with a half-level hash dither, so the falloff reaches zero without the
+plateaus an 8-bit `dropShadow` bitmap draws — measured on the 720px emulator, the
+three-layer fallback crossed its 23-level range in 4–25px bands. Below API 33 the
+fallback is those three concentric `dropShadow` layers, whose tails cover each
+other's bitmap edge. The strength is higher in the dark scheme, where black over
+#242424 leaves only 36 levels to work with (§13, *Navigation*).
 
 **A hand-drawn rectangular surface uses the squircle modifiers, not
 `RoundedCornerShape`.** A `clip(RoundedCornerShape(20.dp))` beside a Miuix card is a

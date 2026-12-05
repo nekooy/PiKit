@@ -52,6 +52,16 @@ class ConversationDrawerStateTest {
     }
 
     @Test
+    fun `prewarm composes the panel without opening it`() {
+        val drawer = ConversationDrawerState().apply { width = 400 }
+        assertFalse(drawer.reachable)
+        drawer.prewarm()
+        assertTrue(drawer.reachable)
+        assertFalse(drawer.open)
+        assertEquals(0f, drawer.progress, 0f)
+    }
+
+    @Test
     fun `a slow release follows position while a qualifying reversal follows velocity`() {
         assertFalse(drawerReleaseOpens(0.49f, 800, 100f, 0f, 50f))
         assertTrue(drawerReleaseOpens(0.50f, 800, -100f, 0f, 50f))

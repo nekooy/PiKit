@@ -7,7 +7,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
+import android.view.RoundedCorner
+import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -116,6 +119,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.LayerOutsets
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.StrokeCap
@@ -257,6 +262,9 @@ import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
 import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.RuntimeShader as PiRuntimeShader
+import top.yukonga.miuix.kmp.material.asBrush
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -486,6 +494,15 @@ internal fun ChatScreen(
     // last frame of a close, which recomposed the whole drawer exactly as the spring
     // landed — the other half of the end-of-animation hitch.
     val drawerVisible = drawer.open
+    // Compose the history page while the conversation is idle, not on the first frame
+    // of the first pull: a cold pull paid for the whole drawer's composition and first
+    // text layout inside the gesture. The delay is after the page's own first frame and
+    // short enough that a reader cannot reach the drawer before it has run.
+    LaunchedEffect(drawer) {
+        withFrameNanos { }
+        delay(DRAWER_PREWARM_DELAY_MS)
+        drawer.prewarm()
+    }
     // A black shadow over the dark scheme's #242424 ground has only 36 levels to work
     // with, so the light scheme's alpha that reads there as depth reads here as almost
     // nothing. The alpha is picked from the surface the shadow is cast on rather than
@@ -495,10 +512,20 @@ internal fun ChatScreen(
         if (MiuixTheme.colorScheme.surface.luminance() < 0.5f) 0.52f else 0.20f
     // The card's corner is read at draw time from the drawer's own progress, so the
     // silhouette rounds as the page becomes a card instead of snapping to 40dp on the
-    // first pixel of the drag. One shape object serves the card and the shadow so the
-    // two silhouettes cannot disagree.
-    val cardShape = remember {
-        val corner = CardCornerSize(PAGE_CARD_CORNER) { drawer.progress }
+    // first pixel of the drag. It starts at the display's own corner radius: at rest
+    // the page *is* the window and the platform masks its corners with that radius, so
+    // the first moving frame must continue that curve rather than cut a square corner
+    // out of it. One shape object serves the card and the shadow so the two
+    // silhouettes cannot disagree.
+    val screenCornerPx = rememberScreenCornerRadiusPx()
+    val cardCornerPx = remember(screenCornerPx, density) {
+        val endPx = with(density) { PAGE_CARD_CORNER.toPx() }
+        return@remember {
+            lerpCardCornerPx(screenCornerPx, endPx, drawer.progress)
+        }
+    }
+    val cardShape = remember(screenCornerPx) {
+        val corner = CardCornerSize(screenCornerPx, PAGE_CARD_CORNER) { drawer.progress }
         GlassShape(corner, corner, corner, corner)
     }
     val settlePage: (open: Boolean) -> Unit = { open ->
@@ -1032,14 +1059,15 @@ internal fun ChatScreen(
         // purpose: the light has no direction here, so the halo above and below the
         // card is the same depth.
         //
-        // Three concentric layers, not one: `dropShadow` renders its blur into a bitmap
-        // padded by exactly the blur radius, so a single layer's tail is cut off at that
-        // boundary and a long straight seam shows the line where the gradient stops. The
-        // radii are spaced so each layer's boundary falls under the next larger layer's
-        // tail — 96dp at 20%, 56dp at 30%, 32dp at 50% of the strength — and the
-        // outermost boundary is a fraction of a level. Measured against the previous
-        // 24dp shadow, which stepped from 245 to 247 in the last two pixels of its
-        // radius, this fades over about 84dp with no step above two levels.
+        // The halo is drawn by [Modifier.cardShadow]: an analytic Gaussian on a
+        // RuntimeShader where the platform has one, and the three concentric
+        // `dropShadow` layers below otherwise. The shader exists because an 8-bit blur
+        // bitmap quantises a shallow falloff into flat plateaus — measured on the
+        // 720px emulator, the three-layer shadow crossed its 23-level falloff in
+        // 4–25px-wide bands, which the eye reads as concentric steps rather than as
+        // depth. A per-pixel hash dithers the alpha before it reaches the framebuffer,
+        // so the same profile reads as continuous. The fallback keeps the blur-radius
+        // seam fix: each layer's bitmap edge sits under the next larger layer's tail.
         //
         // Its alpha is binary while the card is being a card: the elevation does not
         // change between "a third out" and "fully out", and fading it with progress
@@ -1059,34 +1087,13 @@ internal fun ChatScreen(
                     scaleY = scale
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
                     alpha = if (progress > 0f) 1f else 0f
+                    // The shader draws the halo in the layer's own space, where the
+                    // card starts at x = 0; its left tail lies at negative x. The
+                    // outsets are what let the layer record those pixels at all — a
+                    // `dropShadow` gets the same extension from its own painter.
+                    outsets = LayerOutsets(CARD_SHADOW_REACH)
                 }
-                .dropShadow(
-                    shape = cardShape,
-                    shadow = Shadow(
-                        radius = 96.dp,
-                        color = Color.Black,
-                        alpha = cardShadowAlpha * 0.20f,
-                        offset = DpOffset.Zero,
-                    ),
-                )
-                .dropShadow(
-                    shape = cardShape,
-                    shadow = Shadow(
-                        radius = 56.dp,
-                        color = Color.Black,
-                        alpha = cardShadowAlpha * 0.30f,
-                        offset = DpOffset.Zero,
-                    ),
-                )
-                .dropShadow(
-                    shape = cardShape,
-                    shadow = Shadow(
-                        radius = 32.dp,
-                        color = Color.Black,
-                        alpha = cardShadowAlpha * 0.50f,
-                        offset = DpOffset.Zero,
-                    ),
-                ),
+                .cardShadow(shape = cardShape, cornerRadiusPx = cardCornerPx, peakAlpha = cardShadowAlpha * 0.5f),
         )
 
         // The card, over the panel.
@@ -1105,8 +1112,8 @@ internal fun ChatScreen(
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
                     // Rounded only while it is a card. At rest the page is the window,
                     // and a corner radius there would cut the screen. The radius is read
-                    // at draw time and grows from zero, so the screen's corners do not
-                    // snap to 40dp on the first pixel of a drag.
+                    // at draw time and starts at the display's own, so the screen's
+                    // corners do not snap to 40dp on the first pixel of a drag.
                     shape = cardShape
                     clip = progress > 0f
                 }
@@ -3727,6 +3734,9 @@ private fun metaItemOf(rows: List<TranscriptRow>): ChatItem? = rows
  */
 private const val DRAWER_SHARE = 0.79f
 
+/** How long after the first frame the history page is composed offscreen. */
+private const val DRAWER_PREWARM_DELAY_MS = 350L
+
 /**
  * The widest the drawer gets, whatever the window is.
  *
@@ -3768,19 +3778,170 @@ private val PAGE_CARD_CORNER = 40.dp
  * A corner whose radius is read from the drawer's progress when the layer draws.
  *
  * The page becomes a card by moving and shrinking; its corner radius is part of the
- * same move. Reading it in composition would recompose the whole page on every drag
- * frame, and reading a fixed 40dp cut four 80px wedges out of the screen's corners on
- * the first pixel of a drag — the light notch that appeared under the status bar
- * before the card had moved out from under it.
+ * same move. It starts at the display's own corner radius (zero on a rectangular
+ * screen, which is why the figure is read at runtime rather than assumed) and grows to
+ * [PAGE_CARD_CORNER]: at rest the page is the window and the platform masks its
+ * corners with that radius, so a shape that began at square would cut four wedges out
+ * of the screen's corners on the first pixel of a drag — the light notch that appeared
+ * under the status bar before the card had moved out from under it. Reading the
+ * figure in composition would recompose the whole page on every drag frame.
  */
 private class CardCornerSize(
-    private val radius: Dp,
+    private val startPx: Float,
+    private val endRadius: Dp,
     private val progress: () -> Float,
 ) : CornerSize {
     override fun toPx(shapeSize: Size, density: Density): Float = with(density) {
-        (radius * progress().coerceIn(0f, 1f)).toPx()
+        lerpCardCornerPx(startPx, endRadius.toPx(), progress())
     }
 }
+
+/** The card's corner radius between the screen's own and [PAGE_CARD_CORNER]. */
+internal fun lerpCardCornerPx(startPx: Float, endPx: Float, progress: Float): Float =
+    startPx + (endPx - startPx) * progress.coerceIn(0f, 1f)
+
+/**
+ * The display's own corner radius, in pixels, as the platform reports it.
+ *
+ * A phone with a rounded display masks every window's corners with this figure before
+ * the app draws a pixel, so it is the radius the conversation page already has at
+ * rest. `WindowInsets.getRoundedCorner` is API 31; older devices report rectangular
+ * corners, which read as zero. The value is re-read whenever the window lays out
+ * (rotation, a fold, a split-screen resize) rather than once at composition.
+ */
+@Composable
+private fun rememberScreenCornerRadiusPx(): Float {
+    val view = LocalView.current
+    var radius by remember(view) { mutableFloatStateOf(0f) }
+    DisposableEffect(view) {
+        fun update() {
+            radius = screenCornerRadiusPx(view)
+        }
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
+        view.addOnLayoutChangeListener(listener)
+        view.post { update() }
+        onDispose { view.removeOnLayoutChangeListener(listener) }
+    }
+    return radius
+}
+
+private fun screenCornerRadiusPx(view: View): Float {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 0f
+    val insets = view.rootWindowInsets ?: return 0f
+    val corners = intArrayOf(
+        RoundedCorner.POSITION_TOP_LEFT,
+        RoundedCorner.POSITION_TOP_RIGHT,
+        RoundedCorner.POSITION_BOTTOM_LEFT,
+        RoundedCorner.POSITION_BOTTOM_RIGHT,
+    )
+    return corners.maxOf { position -> insets.getRoundedCorner(position)?.radius ?: 0 }.toFloat()
+}
+
+/**
+ * The card's shadow, as one continuous falloff.
+ *
+ * The platform's `dropShadow` blurs a shape into an 8-bit bitmap and draws it
+ * unscaled. A window-sized shadow's tail is tens of dp wide, so its 20-odd alpha levels
+ * become flat plateaus several pixels across and read as concentric steps. The shader
+ * path computes the same Gaussian per pixel in float and adds a fixed hash dither of
+ * half an alpha level before the framebuffer quantises it, which is what turns the
+ * plateaus into a continuous fade. Below API 33 the three-layer `dropShadow` fallback
+ * stays: its bitmaps overlap so no layer's cut edge is the last thing drawn.
+ *
+ * The shadow is symmetric: no offset and the same strength above and below the card.
+ * A layer's elevation shadow is directional (light from the top), which would make the
+ * gap under the card deeper than the one above it.
+ */
+@Composable
+private fun Modifier.cardShadow(
+    shape: Shape,
+    cornerRadiusPx: () -> Float,
+    peakAlpha: Float,
+): Modifier {
+    if (isRuntimeShaderSupported()) {
+        val shader = remember { PiRuntimeShader(CARD_SHADOW_AGSL) }
+        return drawBehind {
+            shader.setFloatUniform("uSize", size.width, size.height)
+            shader.setFloatUniform("uRadius", cornerRadiusPx())
+            shader.setFloatUniform("uSigma", CARD_SHADOW_SIGMA.toPx())
+            shader.setFloatUniform("uPeak", peakAlpha)
+            val reach = CARD_SHADOW_REACH.toPx()
+            drawRect(
+                brush = shader.asBrush(),
+                topLeft = Offset(-reach, -reach),
+                size = Size(size.width + reach * 2f, size.height + reach * 2f),
+            )
+        }
+    }
+    return dropShadow(
+        shape = shape,
+        shadow = Shadow(
+            radius = 96.dp,
+            color = Color.Black,
+            alpha = peakAlpha * 0.40f,
+            offset = DpOffset.Zero,
+        ),
+    ).dropShadow(
+        shape = shape,
+        shadow = Shadow(
+            radius = 56.dp,
+            color = Color.Black,
+            alpha = peakAlpha * 0.60f,
+            offset = DpOffset.Zero,
+        ),
+    ).dropShadow(
+        shape = shape,
+        shadow = Shadow(
+            radius = 32.dp,
+            color = Color.Black,
+            alpha = peakAlpha,
+            offset = DpOffset.Zero,
+        ),
+    )
+}
+
+/**
+ * The share of the card's shadow strength one Gaussian carries.
+ *
+ * 25dp is the standard deviation that reproduces the old three-layer profile — full
+ * depth at the card's edge, one level left about 63dp out on the 720px emulator — with
+ * one falloff instead of three overlapping bitmaps.
+ */
+private val CARD_SHADOW_SIGMA = 25.dp
+
+/** How far the shader's layer must be allowed to draw outside the card. */
+private val CARD_SHADOW_REACH = 96.dp
+
+/**
+ * The drawer card's shadow: a rounded-rectangle distance field, a Gaussian tail, and
+ * a half-level dither.
+ *
+ * The colour is black; only alpha leaves the shader. `smoothstep(-1, 1, distance)`
+ * keeps the mask from bleeding under the card's own opaque fill, and the dither is
+ * gated by [alpha] so the transparent half of the screen stays clean rather than
+ * carrying a grey film of noise.
+ */
+private const val CARD_SHADOW_AGSL = """
+uniform float2 uSize;
+uniform float uRadius;
+uniform float uSigma;
+uniform float uPeak;
+
+float roundedRectDistance(float2 p, float2 halfSize, float radius) {
+    float2 q = abs(p) - halfSize + radius;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+half4 main(float2 fragCoord) {
+    float2 p = fragCoord - uSize * 0.5;
+    float distance = roundedRectDistance(p, uSize * 0.5, max(uRadius, 0.0));
+    float falloff = exp(-(max(distance, 0.0) * max(distance, 0.0)) / (2.0 * uSigma * uSigma));
+    float alpha = uPeak * falloff * smoothstep(-1.0, 1.0, distance);
+    float noise = fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715))));
+    alpha = clamp(alpha + (noise - 0.5) / 255.0 * smoothstep(0.0, 2.0 / 255.0, alpha), 0.0, 1.0);
+    return half4(0.0, 0.0, 0.0, alpha);
+}
+"""
 
 /**
  * The composer band's bottom inset. The surface that fills it is the band's own

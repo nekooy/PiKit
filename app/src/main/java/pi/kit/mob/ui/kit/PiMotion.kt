@@ -115,13 +115,13 @@ internal object PiMotion {
     /**
      * The drawer's settle after a drag is released.
      *
-     * The page move's spring at a slower response (0.28 s against 0.20 s), and
+     * The page move's spring at a marginally slower response (0.22 s against 0.20 s),
      * critically damped like it, so the drawer cannot overshoot the edge it was
      * thrown toward. The caller passes the gesture's own release velocity into it,
      * so a flick continues at the speed of the thumb instead of stopping dead and
-     * then starting again from zero. It is slower because it is released by a
-     * gesture rather than by a tap: the reader is still holding the surface when
-     * it starts.
+     * then starting again from zero. It was 0.28 s, which read as a deliberate pause
+     * after the thumb lifted: the default 1% threshold landed about 290 ms after a
+     * release, where the same gesture on the page moves settles in 210 ms.
      */
-    val drawerSettle = folmeSpring<Float>(damping = 1f, response = 0.28f)
+    val drawerSettle = folmeSpring<Float>(damping = 1f, response = 0.22f)
 }

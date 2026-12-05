@@ -889,25 +889,29 @@ the division: the drawer read as one page split by a seam that was not there.
 
 Two consequences of that order are worth naming. The card's corner is set on its
 `graphicsLayer` and only while `progress > 0`: at rest the page *is* the window, and a
-radius there would cut the screen's own corners. The card carries a shadow, but not as
-a `graphicsLayer` elevation: that shadow is directional (light from the top) and would
-be deeper below the card than above it. It is a zero-offset `dropShadow` on a sibling
-that repeats the card's translation and scale, so the halo at the seam is symmetric.
-It is three concentric layers (96dp at 20%, 56dp at 30%, 32dp at 50% of the strength)
-rather than one: `dropShadow` pads its bitmap by exactly the blur radius and the
-Gaussian tail is cut off at that edge, which read as a line where the gradient
-stopped — the previous 24dp shadow stepped from 245 to 247 over the last two pixels of
-its radius. Each layer's boundary now sits under the next larger layer's tail, and the
-profile fades over about 85dp with no step above two levels. The strength follows the
-surface the shadow is cast on: 0.20 over the light scheme's #F7F7F7 and 0.52 over the
-dark scheme's #242424, where the old 0.18 measured only three levels (36→33) and read
-as no shadow at all.
+radius there would cut the screen's own corners. Its radius therefore starts at the
+display's own corner radius — read from `WindowInsets.getRoundedCorner` on API 31+ and
+zero on a rectangular display — and grows to 40dp with the drag, so the first moving
+frame continues the curve the platform already masks instead of cutting a square
+notch out of it. The card carries a shadow, but not as a `graphicsLayer` elevation:
+that shadow is directional (light from the top) and would be deeper below the card
+than above it. It is zero-offset on a sibling that repeats the card's translation and
+scale, so the halo at the seam is symmetric. On API 33+ a RuntimeShader evaluates the
+rounded-rect distance field and its Gaussian tail per pixel, with a half-level hash
+dither before the framebuffer quantises it: the three-layer `dropShadow` version this
+replaced crossed its 23-level falloff in flat 4–25px bands on the 720px emulator, which
+reads as concentric steps rather than depth. Below API 33 the three concentric layers
+(96dp at 20%, 56dp at 30%, 32dp at 50% of the strength) remain, each bitmap edge under
+the next larger layer's tail so the cut tail is never the last thing drawn. The
+strength follows the surface the shadow is cast on: 0.20 over the light scheme's
+#F7F7F7 and 0.52 over the dark scheme's #242424, where the old 0.18 measured only
+three levels (36→33) and read as no shadow at all.
 The shadow is either off (at rest, where the page is the window and has no edge to lift
 from) or at its full depth; fading it with progress kept the seam flat for most of the
 drag and made the halo pop out only in the last frames. What changes instead is the
-corner: its radius is read from the drawer's progress at draw time and grows from zero
-to 40dp, so the first pixel of a drag does not cut 80px wedges out of the screen's
-corners for the shadow to outline.
+corner: its radius is read from the drawer's progress at draw time and grows from the
+display's own radius to 40dp, so the first pixel of a drag does not cut 80px wedges
+out of the screen's corners for the shadow to outline.
 
 **The corner is the page's, not a card's.** It was 24dp — `PiCorner.popup`, the menu
 panel's figure — and a window cut with a panel's corner reads as a small object's radius
