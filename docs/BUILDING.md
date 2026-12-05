@@ -483,7 +483,9 @@ get a real one is a throwaway OpenAI-compatible endpoint on the host — the emu
 reaches the host's loopback as `10.0.2.2`, so a profile whose endpoint is
 `http://10.0.2.2:19001/v1` and whose model id matches what the mock serves drives the
 whole path: spawn, prompt, streamed deltas, `agent_settled`, the notification, the
-transcript.
+transcript. The same profile's model list is fetchable from the settings page too:
+cleartext is permitted on purpose, so that probe reaches `10.0.2.2` like the chat does
+(ARCHITECTURE §6.1).
 
 ```python
 # .tooling/mock-llm.py — the shape that matters is the SSE frames, not the words.

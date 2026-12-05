@@ -68,6 +68,16 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
+    <!--
+        Cleartext is allowed on purpose. The model-list probe is this app's own
+        `HttpURLConnection` request (ARCHITECTURE §6.1), and with targetSdk 28 the
+        platform denies cleartext by default: every `http://` custom endpoint listed
+        no models while a chat to the same address worked. pi posts from the bundled
+        Node runtime, whose sockets the platform's cleartext policy does not govern,
+        so the same key already reaches that host unencrypted on every chat. Refusing
+        only the probe protected nothing and read as "cannot connect". This changes
+        no https call site and weakens no certificate check.
+    -->
     <application
         android:name=".PiKitApp"
         android:allowBackup="false"
@@ -76,6 +86,7 @@
         android:roundIcon="@mipmap/ic_launcher_round_light"
         android:supportsRtl="true"
         android:theme="@style/Theme.PiKit"
+        android:usesCleartextTraffic="true"
         tools:targetApi="28">
 
         <!--

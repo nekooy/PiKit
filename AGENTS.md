@@ -272,6 +272,16 @@ runtime lives there. AOSP's policy grants `app_data_file:file execute_no_trans` 
 `untrusted_app_29.te`, so 28 is the **highest** value that runs, not merely the safest
 (ARCHITECTURE §1). The `ExpiredTargetSdkVersion` lint warning is expected.
 
+**Cleartext stays allowed (`android:usesCleartextTraffic="true"`).** The model-list
+probe is the app's own `HttpURLConnection` request, so removing the flag makes every
+`http://` custom endpoint list nothing while a chat to the same address keeps working:
+pi posts from the bundled Node runtime, whose sockets the platform's cleartext policy
+does not govern, and the key already travels there unencrypted. "Hardening" this back
+to https-only protects nothing, reads as "cannot connect", and strands the LAN servers
+the custom endpoint exists for; a per-host config cannot replace it because the host is
+typed at runtime (ARCHITECTURE §6.1). Check: the merged manifest carries the attribute,
+and an `http://` endpoint answers its model list.
+
 **The app keeps `minSdk 26` even though `miuix-blur` declares 33.** `miuix-glass`
 pulls `miuix-blur`, whose manifest says API 33 because `android.graphics.RuntimeShader`
 starts there. `AndroidManifest.xml` overrides that one library and every glass call site
