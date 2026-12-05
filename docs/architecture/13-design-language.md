@@ -467,13 +467,17 @@ Two row rules are behaviour rather than taste:
   text that reads as a broken preview, not as the menu. 86% keeps the panel legible
   from its first frame while the scale and the 8dp travel still say where it came from.
 
-  The exit runs `GlassMotion.popupExit` (0.95 damping, 0.2 response) over the same
-  geometry, so the silhouette is gone before the 150 ms `fadeOut`. An earlier version
-  used a size ramp on exit and blurred the departure too; that left the rows gone after
-  their fade while an empty, smeared shell kept shrinking on a roughly 300 ms spring.
-  The same transition state reverses an interrupted opening or closing in place; the
-  menu is non-interactive from dismissal, while its content and scroll offset stay in
-  the exit image.
+  The exit is one 140 ms `SinOutEasing` clock through the fade, the 8dp travel and the
+  shrink. The previous exit ran `popupExit` (0.95 damping, 0.2 response) while the
+  surface alpha was multiplied by four: the panel became invisible about 37 ms into the
+  dismissal while its geometry kept collapsing on a spring for another ~200 ms, so at
+  10x animation scale it sat almost still for 1.4 s and then vanished in four frames.
+  The surface and its rows now leave on the same clock, and the row underneath takes
+  the touch on the dismissal frame. An earlier version used a size ramp on exit and
+  blurred the departure too; that left the rows gone after their fade while an empty,
+  smeared shell kept shrinking on a roughly 300 ms spring. The same transition state
+  reverses an interrupted opening or closing in place; the menu is non-interactive from
+  dismissal, while its content and scroll offset stay in the exit image.
 
   A menu that grows out of its control carries the rows at the settled panel's size and
   scales them into the frame, and **a scaled layer scales its clip with it**: clipping
@@ -1122,6 +1126,9 @@ path's `navIndicator` spring). The drawer's rows keep the library's popup exit s
 and now take their new places on a critically damped spring: with placement off, the
 rows below a removed conversation snapped up on the frame it was removed, and the
 fading title and its successor were drawn in one rectangle for the length of the exit.
+The context menu's dismissal is the one hand-spelled clock: one 140 ms `SinOutEasing`
+ramp through its fade, travel and shrink, because the library's `popupExit` spring
+outlived the surface the four-times alpha had already made invisible (*Menus* above).
 
 **Icons are Miuix's**, at the library's 24-unit weight and tinted by the component
 drawing them. The exceptions are four glyphs the reader chose at the size the app

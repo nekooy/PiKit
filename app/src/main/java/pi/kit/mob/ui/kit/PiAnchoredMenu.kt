@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
+import top.yukonga.miuix.kmp.anim.SinOutEasing
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
@@ -127,14 +129,24 @@ internal fun BoxScope.PiAnchoredMenu(
     // `scaleIn` spring — the one spring meant for "a surface appearing with a scale" —
     // so it overshoots a little and settles, while the rows fade in on the 80ms
     // `fadeIn` ramp. The panel keeps its settled size and moves the last 8dp from the
-    // anchor. The previous version grew only the last 4% under a 40px content blur
-    // over 200ms; read at 10x animation scale, its first third was a fog of text
-    // rather than a menu arriving.
+    // anchor.
+    //
+    // Dismissal is a clock, not a spring. The old exit ran `popupExit` while the
+    // surface's alpha was multiplied by four, so the panel vanished in the first
+    // ~37ms and an invisible shell kept shrinking for another two hundred: read at
+    // 10x animation scale, the menu sat almost still for 1.4s and then blinked out in
+    // four frames. The exit now runs the same 140ms sine-out clock as its fade and its
+    // travel, so the surface, its rows and its scale leave together and the control
+    // underneath is usable the frame dismissal starts.
     val pop = if (morph) {
         null
     } else {
         transition.animateFloat({
-            if (targetState) GlassMotion.scaleIn() else GlassMotion.popupExit()
+            if (targetState) {
+                GlassMotion.scaleIn()
+            } else {
+                tween(CONTEXT_MENU_EXIT_MS, easing = SinOutEasing)
+            }
         }, label = "pop") { if (it) 1f else 0f }
     }
     val rows = if (morph) {
@@ -251,7 +263,16 @@ internal fun BoxScope.PiAnchoredMenu(
                     val left = localLeft.roundToInt()
                     val top = localTop.roundToInt()
                     background.placeWithLayer(left, top) {
-                        alpha = (opacity.value * 4f).coerceIn(0f, 1f)
+                        // The surface reaches full opacity in a fifth of the opening
+                        // fade so it is an object from the first frames; on the way out
+                        // it uses the fade itself, which is what keeps the closing
+                        // silhouette visible for the whole 140ms instead of blinking
+                        // out at 37ms.
+                        alpha = if (transition.targetState) {
+                            (opacity.value * 4f).coerceIn(0f, 1f)
+                        } else {
+                            opacity.value
+                        }
                         outsets = shadowOutsets
                         translationX = localLeft - left
                         translationY = localTop - top
@@ -376,9 +397,23 @@ internal fun BoxScope.PiAnchoredMenu(
     }
 }
 
-/** The library's fast popup fade: 80ms in so the surface is legible while it moves. */
+/**
+ * The popup fade: the library's 80ms `fadeIn` on the way in, and the menu's shared
+ * 140ms sine-out clock on the way out. The exit used to be the library's 150ms
+ * `fadeOut` while the surface was multiplied by four, which made the two ends
+ * disagree; one clock now carries the surface, its rows and its travel.
+ */
 private fun popupFadeSpec(entering: Boolean) =
-    if (entering) GlassMotion.fadeIn() else GlassMotion.fadeOut()
+    if (entering) GlassMotion.fadeIn() else tween(CONTEXT_MENU_EXIT_MS, easing = SinOutEasing)
+
+/**
+ * How long a context menu takes to collapse back into its anchor.
+ *
+ * 140ms is long enough to see the surface leave and short enough that the row a finger
+ * tapped answers on the next frame. It is the same clock as the fade and the 8dp
+ * travel, so nothing outlives the silhouette.
+ */
+private const val CONTEXT_MENU_EXIT_MS = 140
 
 /**
  * The first frame of a context menu, as a share of its settled rectangle.

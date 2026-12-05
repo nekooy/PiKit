@@ -60,7 +60,9 @@ import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
  * from the first frame; the old opening blurred them from 40px to zero, which read as a
  * fog of text rather than a menu. Miuix's `GlassPopup` starts at a 15%-wide capsule, but
  * at a press point that is a thumbnail of text and was measured and rejected. The exit
- * runs the faster `popupExit` spring, so the silhouette is gone before the row fade ends.
+ * runs one 140ms sine-out clock through the fade, travel and shrink, so the surface and
+ * its rows leave together; `popupExit` plus a four-times surface alpha made the panel
+ * vanish in 37ms and left an invisible shell collapsing behind it.
  *
  * The composer and a glass icon button still morph from their measured trigger. The
  * composer's endpoint is a viewport above it, so the menu cannot open over its input

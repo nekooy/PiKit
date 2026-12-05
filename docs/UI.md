@@ -309,12 +309,17 @@ ControlChip(
   on the library's `scaleIn` spring — a little overshoot — travels the last 8dp and
   fades its rows in on the 80 ms `fadeIn`. **The rows are sharp from the first
   frame**: an opening that blurred them from 40 px over 200 ms read as a fog of text
-  at 10x animation scale. Closing runs `popupExit` so the silhouette is gone before
-  the row fade ends. A `GlassPopup`-style 15%-wide capsule was measured here and
-  rejected: with a press-point anchor its first frame is a 39dp thumbnail of the
-  rows, not a control-sized menu. Geometry is read in the panel's graphics layer and
-  layout, not in row measurement or composition. History snapshots the inset row
-  bounds on hold; transcript menus keep their press-point anchor.
+  at 10x animation scale. Closing runs one 140 ms sine-out clock through the fade,
+  the 8dp travel and the shrink, so the surface and its rows leave together and the
+  control underneath answers on the first frame of dismissal. The previous exit ran
+  `popupExit` while multiplying the surface alpha by four: the panel vanished in the
+  first ~37 ms and an invisible shell kept shrinking for another two hundred, which
+  at 10x animation scale read as a menu that sat still for 1.4 s and then blinked
+  out. A `GlassPopup`-style 15%-wide capsule was measured here and rejected: with a
+  press-point anchor its first frame is a 39dp thumbnail of the rows, not a
+  control-sized menu. Geometry is read in the panel's graphics layer and layout, not
+  in row measurement or composition. History snapshots the inset row bounds on hold;
+  transcript menus keep their press-point anchor.
 - **Composer menus** use `Above`: they grow from the measured trigger and settle above
   it, 8dp clear of it and aligned at logical start. The scroll viewport is bounded to
   the available area above the trigger, not the space below it behind the IME. Closing
