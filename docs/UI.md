@@ -223,12 +223,16 @@ The architecture is two levels, and the page owns the lower one:
   empty state; the header and composer are siblings. `LocalPiBackdrop` carries the
   value down to the controls.
 - **A floating control** is cut from `PiGlass.panel(shape)`, which calls `glassPanel`
-  with `PiGlass.material()` — `GlassMaterials.popupViewGlass` at 28dp — the small OS4
-  edge stroke, **no shadow**, and an **opaque** fallback. The material
-  is load-bearing: `glassPanel` with no material draws the blurred backdrop alone,
-  which over an empty page is the page itself, and `puredThinGlass` measured rgb(230)
-  on this app's rgb(240) empty page — a hole rather than an object — where the popup
-  material measures rgb(249). **A glass button carries no shadow** — not the page
+  with `PiGlass.material()` — `GlassMaterials.popupViewGlass` at 28dp with 60% of its
+  colour-layer alpha — the small OS4 edge stroke, **no shadow**, and an **opaque**
+  fallback. The material is load-bearing: `glassPanel` with no material draws the blurred
+  backdrop alone, which over an empty page is the page itself, and `puredThinGlass`
+  measured rgb(230) on this app's rgb(240) empty page — a hole rather than an object.
+  The popup material at full strength drew rgb(249), a solid white object; `PiGlass`
+  scales its layers so the same disc measures rgb(245), and a five-step lift still holds
+  it above the page while the blurred content shows through. At 45% the disc measured
+  rgb(242) and read as a hole, so 60% is the lowest share that keeps the object.
+  **A glass button carries no shadow** — not the page
   bar's `Regular` pill shadow, not the library's `Float` halo and not one of the
   app's own: `PiPage` passes `buttonShadow = null` for the back arrow and every bar
   action, and a `GlassIconButton`, `GlassFloatingActionButton` or
