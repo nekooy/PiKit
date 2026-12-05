@@ -91,23 +91,19 @@ before its first frame. The transcript is the layer; every control that samples 
 sibling. A single window-wide layer would have put the bars inside their own sample.
 
 **`PiGlass.panel(shape)` is the one surface a floating control is cut from, and its
-material is the popup glass at a floating-control blur and a deliberately open body.**
-It calls `glassPanel` with the page's `LocalPiBackdrop`, `PiGlass.material()` —
-`GlassMaterials.popupViewGlass` at 28dp with 60% of its colour-layer alpha — the OS4
-small edge stroke, an opaque fallback and **no shadow**; `PiGlass.fill()` remains that
-fallback and is what `piGlass()` uses when no backdrop exists. The material is
-load-bearing on a flat page: `glassPanel` with no material draws the blurred backdrop
-alone, which over an empty page is the page itself. Measured on the empty light
-conversation, `puredThinGlass` drew the header capsules, chips and composer frame at
-rgb(230) against a rgb(240) page — *darker* than the page, so each control read as a
-hole rather than as an object. The popup material at full strength drew the same
-controls at rgb(249), a nine-step lift and a solid white object; scaling its two colour
-layers to 60% of their alpha draws them at rgb(245) — still five steps above the page,
-and the populated conversation's blurred text now shows through the body, which is the
-glass the controls are made of. Scaling further to 45% measured rgb(242), a two-step
-lift that read as a hole again, so 60% is the floor. On the drawer's `#F7F7F7` panel the
-settings disc sits within a step of the panel and relies on Miuix's small bloom stroke
-for its edge rather than a shadow. Before any material was added the leading
+material is the popup glass at a floating-control blur.** It calls `glassPanel` with
+the page's `LocalPiBackdrop`, `PiGlass.material()` — `GlassMaterials.popupViewGlass`
+at 28dp, the library's own stronger white mix — the OS4 small edge stroke, an
+opaque fallback and **no shadow**; `PiGlass.fill()` remains that fallback and is what `piGlass()` uses
+when no backdrop exists. The material is load-bearing on a flat page: `glassPanel`
+with no material draws the blurred backdrop alone, which over an empty page is the page
+itself. Measured on the empty light conversation, `puredThinGlass` drew the header
+capsules, chips and composer frame at rgb(230) against a rgb(240) page — *darker* than
+the page, so each control read as a hole rather than as an object; the popup material
+at 28dp brings the same controls to rgb(249), a nine-step lift, and the populated
+conversation's text shows through the same body. On the drawer's `#F7F7F7` panel the
+settings disc lands at rgb(251), only a 4-step fill, which is why it carries Miuix's
+small bloom stroke for its edge rather than a shadow. Before any material was added the leading
 `GlassIconButton` sampled rgb(239) while the trailing `PiGlass.panel` sampled rgb(230)
 beside it; both ends of one row now share one material. The old `PiGlass` KDoc
 said a real backdrop blur was impossible because Compose has no backdrop filter — that

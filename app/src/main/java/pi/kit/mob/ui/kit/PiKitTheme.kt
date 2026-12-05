@@ -463,10 +463,8 @@ fun LightStatusBar() {
  * `GlassTopAppBar`'s buttons, every `GlassIconButton` on the chat page, and
  * `PiGlass.panel` — so every capsule, chip and field is cut from one body. On the
  * empty light conversation `puredThinGlass` measured rgb(230) against the rgb(240)
- * page, i.e. darker than the page and reading as a hole; the popup material at full
- * strength drew rgb(249), a nine-step lift but a solid white object. [material] now
- * keeps 60% of its colour-layer alpha, which measures rgb(245) on the same page — a
- * five-step lift with the blurred page visible through the body.
+ * page, i.e. darker than the page and reading as a hole; the popup material at 28dp
+ * measures rgb(249) on the same page, a visible nine-step lift.
  */
 object PiGlass {
 
@@ -482,34 +480,16 @@ object PiGlass {
      * conversation — the one screen with nothing scrolling under the header or composer —
      * therefore drew its capsules and chips as the page itself. The popup material is the
      * library's own stronger mix (60% white in both colour layers) for a control that has
-     * to stand as an object without text behind it; this keeps [FLOATING_GLASS_LAYER_ALPHA]
-     * of that alpha so the blurred page shows through the body, and reduces the blur from
-     * the popup's 60dp to [FLOATING_BLUR_RADIUS] because these controls are small and sit
-     * over a live transcript, where 60dp of blur is spread and expensive without becoming
-     * more legible.
+     * to stand as an object without text behind it; the blur is reduced from the popup's
+     * 60dp to [FLOATING_BLUR_RADIUS] because these controls are small and sit over a
+     * live transcript, where 60dp of blur is spread and expensive without becoming more
+     * legible.
      */
     @Composable
     fun material(): GlassMaterial {
         val dark = MiuixTheme.colorScheme.background.luminance() < DARK_BASE_LUMINANCE
         return remember(dark) {
-            val base = GlassMaterials.popupViewGlass(dark)
-            base.copy(
-                blurRadius = FLOATING_BLUR_RADIUS,
-                second = base.second?.let { second ->
-                    second.copy(
-                        color = second.color.copy(
-                            alpha = second.color.alpha * FLOATING_GLASS_LAYER_ALPHA,
-                        ),
-                    )
-                },
-                third = base.third?.let { third ->
-                    third.copy(
-                        color = third.color.copy(
-                            alpha = third.color.alpha * FLOATING_GLASS_LAYER_ALPHA,
-                        ),
-                    )
-                },
-            )
+            GlassMaterials.popupViewGlass(dark).copy(blurRadius = FLOATING_BLUR_RADIUS)
         }
     }
 
@@ -836,18 +816,6 @@ private const val DARK_BASE_LUMINANCE = 0.2f
  * transcript. 28dp keeps the frost visible while the blur stays a small surface's cost.
  */
 private val FLOATING_BLUR_RADIUS = 28.dp
-
-/**
- * The share of the popup material's colour-layer alpha a floating control keeps.
- *
- * The popup material mixes 60% white in both its colour layers, which draws a floating
- * control at rgb(249) over the light page — a solid white object rather than a piece of
- * glass. Keeping 60% of that alpha leaves the blurred page visible through the body while
- * the layers still lift it off the surface; the light disc measures rgb(245) against the
- * rgb(240) page. At 45% it measured rgb(242), a two-step lift that read as a hole, so the
- * share stops at the point where the control is still an object.
- */
-private const val FLOATING_GLASS_LAYER_ALPHA = 0.60f
 
 /**
  * The light scheme's page: `#F0F0F0`, one step below Miuix's `#F7F7F7` page.
