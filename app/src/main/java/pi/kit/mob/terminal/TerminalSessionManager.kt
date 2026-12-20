@@ -16,6 +16,7 @@ import com.termux.terminal.TerminalSessionClient
 import com.termux.view.TerminalView
 import pi.kit.mob.env.ShellEnvironment
 import pi.kit.mob.env.TermuxEnv
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -321,7 +322,7 @@ class TerminalSessionManager(
             } else {
                 arrayOf("--login")
             }
-            val environment = ShellEnvironment.forLoginShell(appContext, env, credentials())
+            val environment = ShellEnvironment.forLoginShell(appContext, env, credentials(), File(cwd))
                 .map { (key, value) -> "$key=$value" }
                 .toTypedArray()
 

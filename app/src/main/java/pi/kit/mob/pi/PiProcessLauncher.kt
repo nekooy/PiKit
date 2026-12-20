@@ -298,28 +298,19 @@ fun thinkingLevelsFor(
  *    positional prompt arguments and treats `@file` arguments as fatal, so all
  *    input goes through the `prompt` command.
  *
- * ## Why the agent is *not* launched `--offline` any more
+ * ## Why the agent is launched `--offline`
  *
- * It used to be, for the radio time: `--offline` sets `PI_OFFLINE=1` and
- * `PI_SKIP_VERSION_CHECK=1`, which suppresses pi's update check, its
- * package-update check, install telemetry and — the part that mattered —
- * `ModelRuntime`'s network flag, which is literally
- * `process.env.PI_OFFLINE === undefined`. On a phone that reads as "the model
- * list never moves", and it is what the report named: a model that had just been
- * released could not be selected, and neither pi nor its extensions were ever
- * offered an update.
+ * `--offline` sets `PI_OFFLINE=1` and `PI_SKIP_VERSION_CHECK=1`: pi's own update
+ * check, package-update check and startup model-catalogue refresh stay quiet.
+ * The app owns the catalogue instead — it is refreshed on the launch path when the
+ * copy on disk is older than pi's own four-hour window, and on demand from the
+ * maintenance page's button (see [PiAgentSession.requestCatalogueRefresh]). Pi's
+ * RPC mode would otherwise start a refresh of its own that republishes the overlay
+ * inside the running process and never writes `models-store.json`, so the shared
+ * overlay has one writer rather than one per child. `PI_TELEMETRY=0` in the
+ * agent's environment keeps the no-telemetry promise the licence text makes (see
+ * `ShellEnvironment.forPiAgent`).
  *
- * What replaced it is narrower and honest:
- *  - `PI_TELEMETRY=0` in the agent's environment keeps the no-telemetry promise
- *    the licence text makes, without disabling anything else (see
- *    `ShellEnvironment.forPiAgent`).
- *  - The model catalogue is the app's own two-speed job: it is refreshed on the launch
- *    path when the copy on disk is older than pi's own four-hour window, and on demand
- *    from the maintenance page's button — see [PiAgentSession.requestCatalogueRefresh]
- *    for why the app has to do it at all: pi's RPC mode does start a refresh of its own,
- *    but that one republishes the overlay inside the running process and never writes
- *    `models-store.json`, so dropping the flag would not have fixed the model list by
- *    itself.
  *  - pi *itself* is never updated on the device: it is an input of the runtime image the
  *    APK carries, so a new pi arrives with a new PiKit. The button that ran pi's own
  *    `npm install -g` here was removed after an interrupted run left a tree no agent

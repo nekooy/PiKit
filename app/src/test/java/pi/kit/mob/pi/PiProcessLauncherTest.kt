@@ -1,6 +1,7 @@
 package pi.kit.mob.pi
 
 import pi.kit.mob.data.AgentMode
+import pi.kit.mob.data.PiSettings
 import pi.kit.mob.data.PiProvider
 import pi.kit.mob.data.catalogueRefreshEnvironment
 import org.junit.Assert.assertEquals
@@ -18,6 +19,20 @@ import org.junit.Test
  * gets a `401` with the environment variable alone and succeeds with the flag.
  */
 class PiProcessLauncherTest {
+
+    @Test
+    fun `a work launch is offline because the app owns the catalogue refresh`() {
+        val options = PiSettings().toLaunchOptions(
+            nodePath = "/prefix/bin/node",
+            cliEntry = "/prefix/cli.js",
+            workingDir = "/home",
+            sessionDir = "/home/pi-sessions",
+            providerId = null,
+            credentials = emptyMap(),
+        )
+        assertTrue("the live work launch passes --offline", options.offline)
+        assertTrue(PiProcessLauncher.buildCommand(options).contains("--offline"))
+    }
 
     private fun options(
         provider: String? = "deepseek",
@@ -241,14 +256,12 @@ class PiProcessLauncherTest {
         val command = PiProcessLauncher.buildCommand(options())
         assertEquals("/prefix/bin/node", command[0])
         assertEquals("/prefix/cli.js", command[1])
-        // `--offline` is deliberately absent. It sets `PI_OFFLINE=1` for the whole
-        // process, which pi reads as both "skip the update checks" **and** "the
-        // model catalogue has no network" (`modelNetworkEnabled` is literally
-        // `process.env.PI_OFFLINE === undefined`) — and the second half is why a
-        // just-released model could not be selected. What replaced it is narrower:
-        // `PI_TELEMETRY=0` keeps the no-telemetry promise, and the catalogue is
-        // refreshed by the app when the store is older than pi's own four-hour window;
-        // see the tests below.
+        // `buildCommand` adds `--offline` only when its options say so. The app's
+        // `PiSettings.toLaunchOptions` sets it true for the live launch; the helper
+        // here defaults to false because most tests below are about other flags.
+        // The app owns the catalogue refresh either way (see
+        // `PiAgentSession.requestCatalogueRefresh`) and `PI_TELEMETRY=0` keeps the
+        // no-telemetry promise.
         assertFalse(
             "--offline would turn off pi's model network as well as its update checks",
             command.contains("--offline"),
@@ -261,8 +274,9 @@ class PiProcessLauncherTest {
 
     @Test
     fun `a read-only launch is offline and leaves no session`() {
-        // The two throwaway processes that only read pi's catalogue: they pass both, and
-        // the agent passes neither. `--offline` is what keeps a read from having the side
+        // The throwaway processes that only read pi's catalogue: they pass both, and
+        // the live work launch also passes offline through toLaunchOptions.
+        // `--offline` is what keeps a read from having the side
         // effect of updating what it is reading — pi's RPC mode otherwise starts a
         // fire-and-forget catalogue refresh that can land in the middle of the answer — and
         // `--no-session` is what keeps a check from leaving an empty conversation in the

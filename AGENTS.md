@@ -79,7 +79,7 @@ the change that fixes it, or it outgrows being read.
 
 ```bash
 python tools/build-apks.py                   # tests + all four APKs, one command
-./gradlew :app:testX64DebugUnitTest          # 716 tests, fast, no device
+./gradlew :app:testX64DebugUnitTest          # 740 tests, fast, no device
 ./gradlew :app:compileX64DebugKotlin         # quick check for a Kotlin-only change
 python tools/build-runtime-image.py --all    # the image alone, without an APK
 ```
@@ -520,6 +520,18 @@ directory". There is no second list of granted folders: the storage page that he
 gone (§5), and `~/storage/shared` survives only as the one convenience link the shell and
 pi's scripts type. A reader who starts a conversation in `$HOME` has made pi's own state
 writable in the middle tier, which is the tier's promise applied to the folder they chose.
+
+**Work mode is the same conversation as a hand-run `pi` TUI, never a degraded copy.**
+The app's work launch (`PiSettings.toLaunchOptions` → `PiProcessLauncher.buildCommand`
+and `ShellEnvironment.forPiAgent`) must give the reader what typing `pi` in the terminal
+gives: the same bundled pi, `$HOME/.pi/agent` settings, prompt, `AGENTS.md`, skills,
+extensions, tool loadout, model route, thinking level and session directory. When a pi
+release moves the interactive path, read the changelog for both paths and give the
+RPC work path the equivalent in the same change — pi 1.10.0's unchanged-row transcript
+cache is regular-mode TUI only and never reaches `--mode rpc`. A difference kept on
+purpose is named with its measurement in ARCHITECTURE §17; an app-only round trip,
+copy or limit — a performance or compatibility difference — is a regression, not a
+trade-off, unless the chapter says why.
 
 ## Commits — commit finished work yourself, push only when asked
 

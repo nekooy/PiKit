@@ -144,6 +144,7 @@ object ShellEnvironment {
         context: Context,
         env: TermuxEnv,
         credentials: Map<String, String> = emptyMap(),
+        workspace: File = env.workspace,
     ): Map<String, String> = build(
         context = context,
         env = env,
@@ -155,6 +156,11 @@ object ShellEnvironment {
             // keeps the environment it was born with, which is the honest behaviour for
             // a PTY and the same rule the credential below has.
             put("PI_CODING_AGENT_SESSION_DIR", env.sessionDir.absolutePath)
+            // The shell's cwd is the conversation's workspace; the permission
+            // extension judges writes against this variable, so a hand-run `pi`
+            // in a conversation with a non-default workspace must see the same root
+            // the work agent does rather than fall back to `$HOME/workspace`.
+            put(WORKSPACE_VAR, workspace.absolutePath)
             putAll(credentials)
         },
     )
@@ -169,10 +175,9 @@ object ShellEnvironment {
      *  - `PI_TELEMETRY=0` — pi posts one request to `pi.dev/api/report-install`
      *    after a version change unless it is told not to (`reportInstallTelemetry`
      *    in its interactive mode; the flag is documented as `PI_TELEMETRY`). The
-     *    agent is no longer launched `--offline` — that flag also disabled the
-     *    update check and the model catalogue, which the user asked to have back —
-     *    so the promise the licence text makes ("no telemetry") is kept by this
-     *    variable instead of by the blanket offline flag.
+     *    agent is launched `--offline` (the app owns the model-catalogue refresh),
+     *    so this variable keeps the promise the licence text makes ("no
+     *    telemetry") without relying on that flag.
      *  - `PIKIT_WORKSPACE` — the writable root the permission extension judges every
      *    write against; see [PiProcessLauncher]'s counterpart in
      *    `tools/pikit-permissions.ts` (§14).

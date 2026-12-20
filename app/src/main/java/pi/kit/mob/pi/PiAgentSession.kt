@@ -772,7 +772,10 @@ class PiAgentSession internal constructor(
                         throw modelRouteError()
                     }
                     writeModelsJson(snapshot, routes.entries)
-                    writePiDefaults(settingsStore.read().withProfile(snapshot.activeProfile), routes.route(snapshot.activeProfile)?.provider)
+                    // The conversation's own profile, not the global active one: the
+                    // terminal `pi` reads this file's defaultProvider/defaultModel,
+                    // and it must see the model this work conversation actually runs.
+                    writePiDefaults(settings, routes.route(active)?.provider)
                     webSearch.ensureDocument()
                     workingDir.mkdirs()
                     PermissionPolicy.write(env, settings.permissionMode)

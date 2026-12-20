@@ -9,6 +9,22 @@ prompt, `AGENTS.md`, the bundled web extension, and the seven built-in tools.
 is one editable system-prompt document — or nothing at all when that document is empty —
 and pi starts with every source of ambient resources switched off.
 
+**Work mode is the hand-run `pi` TUI's conversation, carried over RPC — not a second
+implementation, and never a degraded copy.** The same bundled pi, `$HOME/.pi/agent`
+settings, prompt, `AGENTS.md`, skills, extensions, tool loadout, model route, thinking
+level and session directory are its definition; a performance or compatibility
+difference is a defect unless this chapter names its reason. When a pi release moves the interactive path, read its
+changelog for both paths and give the RPC work path the equivalent in the same change:
+pi 1.10.0's unchanged-row transcript cache is `tui-main-screen` regular mode only and
+never reaches `--mode rpc`, so the app cannot count on it. Two differences fixed here:
+the terminal's login shell now carries `PIKIT_WORKSPACE` for its cwd (the permission
+extension fell back to `$HOME/workspace` for a hand-run `pi` in another workspace),
+and `writePiDefaults` writes the conversation's selected profile, not the global
+active one, so the `defaultProvider`/`defaultModel` a terminal `pi` reads are the model
+the work conversation actually runs. `PiSettings.toLaunchOptions` / `buildCommand` and
+`ShellEnvironment.forPiAgent` vs `forLoginShell` are the two sides to check against
+the same prompt.
+
 The mode belongs to a **conversation**, not to the app. `SessionModeStore` keeps one
 entry per session file; a conversation opened from the drawer reads its own record,
 and a conversation with no file yet takes `PiSettings.agentMode` — the mode the last
@@ -137,7 +153,7 @@ one door chat mode keeps open because the alternative is a prompt pi has decorat
 
 `--no-skills` is also what keeps the bundled `pikit-doc` skill out of chat. It is a
 package skill of the registered `pikit-web` package (declared through that package's
-`pi.skills`; §3), discovered by work mode and a terminal `pi`; pi 1.8.0's resource
+`pi.skills`; §3), discovered by work mode and a terminal `pi`; pi 1.10.0's resource
 loader keeps only its explicit `--skill` paths in the noSkills branch, and no chat
 launch passes one. Do not add one to make the manual reach chat.
 
