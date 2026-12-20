@@ -64,6 +64,7 @@ internal object EnglishStrings : Strings {
         override val regenerate = "Regenerate"
         override val editAndResend = "Edit message"
         override val editingMessage = "Modifying message"
+        override val waitingReply = "Replying…"
         override val sessions = "Conversations"
         override val newSession = "New conversation"
         override val compacting = "Compacting context…"
@@ -264,6 +265,10 @@ internal object EnglishStrings : Strings {
         override val cancelSelection = "Cancel selection"
 
         override fun groupTitle(name: String, count: Int) = "$name · $count"
+        override fun collapseGroup(name: String) = "Collapse $name"
+        override fun expandGroup(name: String) = "Expand $name"
+        override val groupExpanded = "Expanded"
+        override val groupCollapsed = "Collapsed"
         override val groupUnknown = "No workspace recorded"
         override val emptyHeading = "No saved conversations yet"
         override val empty = "A conversation is written to disk once pi replies."

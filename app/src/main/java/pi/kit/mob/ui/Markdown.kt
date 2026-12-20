@@ -1,6 +1,7 @@
 package pi.kit.mob.ui
 
 import android.content.ClipData
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -73,6 +74,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -295,7 +297,27 @@ fun MarkdownText(
     BoxWithConstraints(modifier) {
         val lineWidth = with(LocalDensity.current) { maxWidth.toPx() }
         CompositionLocalProvider(LocalFormulaWidth provides lineWidth) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BLOCK_GAP)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    // A streamed reply keeps growing while the reader watches. The
+                    // parse worker publishes a batch every 80ms, so without this the
+                    // card's bottom edge jumps a line or more in one frame; the text
+                    // below slides under the eye and the page re-measures as if it
+                    // blinked. `animateContentSize` runs the height on the library's
+                    // critically damped panel spring (0.22 s) and clips the growing
+                    // edge, turning each batch into continuous motion. It is applied
+                    // unconditionally: an initial measure has no previous size to
+                    // animate from, so a restored conversation opens at its final
+                    // layout without a first-frame stretch. Formula prefetch and a
+                    // markdown block finishing its syntax also change height; they
+                    // get the same easing instead of snapping.
+                    .animateContentSize(
+                        animationSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
+                        alignment = Alignment.TopStart,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(BLOCK_GAP),
+            ) {
                 blocks.forEach { block -> MdBlockView(block, style) }
             }
         }

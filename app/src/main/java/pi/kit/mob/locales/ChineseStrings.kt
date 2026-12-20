@@ -72,6 +72,7 @@ internal object ChineseStrings : Strings {
         override val regenerate = "重新生成"
         override val editAndResend = "修改消息"
         override val editingMessage = "正在修改消息"
+        override val waitingReply = "正在回复…"
         override val sessions = "历史对话"
         override val newSession = "新对话"
         override val compacting = "正在压缩上下文…"
@@ -263,6 +264,10 @@ internal object ChineseStrings : Strings {
         override val cancelSelection = "取消选择"
 
         override fun groupTitle(name: String, count: Int) = "$name · $count"
+        override fun collapseGroup(name: String) = "收起 $name"
+        override fun expandGroup(name: String) = "展开 $name"
+        override val groupExpanded = "已展开"
+        override val groupCollapsed = "已收起"
         override val groupUnknown = "未记录工作区"
         override val emptyHeading = "还没有保存的对话"
         override val empty = "Pi 回复之后，对话才会写入磁盘。"

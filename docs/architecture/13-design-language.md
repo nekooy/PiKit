@@ -1076,6 +1076,49 @@ The discs are the library's 40dp floor rather than the 48dp `IconButton`s they r
 a glass disc is a visible object, and three of them at 48dp would have spent the heading's
 whole width; at 40dp plus 4dp gaps they are 128dp, leaving the 26dp wordmark 42dp of air.
 
+**A group heading is a fold, and it looks like one.** The pinned shelf and every
+workspace or time heading is a control: a tap folds the rows under the heading away and
+the next heading takes their place, another tap opens them again. The heading keeps the
+list's 20dp gutter and the row titles' column, and takes the transcript's one
+`DisclosureChevron` at the trailing gutter — a 16dp `ic_chevron_down` that turns 180°
+on the same 0.24 s critically damped spring as the transcript's disclosures, pointing up while the group is open and down while it is
+folded. One glyph that turns is the transcript's rule (§7.3), and the drawer's fold is
+the same gesture rather than a second vocabulary. The arrow is decoration
+(`contentDescription = null`): the row itself is the button, its text carries the
+group's name and count, its `onClickLabel` says `Collapse app` / `Expand app` and its
+`stateDescription` says `Expanded` / `Collapsed` — `Strings.Sessions.collapseGroup` and
+its neighbours, in all three catalogs.
+
+**The fold is keyed by the group, not by its place in the list.** `SessionGroupCollapseState`
+holds a snapshot set of collapsed keys: the pinned shelf is one constant, a workspace
+group is `workspace:<path>` and a chat bucket is `chat:<bucket>` (`SessionGroup.collapseKey`),
+so a rescan that reorders sections, a search that narrows them, or a conversation added
+elsewhere cannot move a reader's fold to a heading they did not touch. `SessionsScreen`
+takes the state as an optional last parameter with a remembered default; the default
+already outlives a drawer close because the panel stays composed once warmed
+(`ConversationDrawerState.reachable`). `RootContent` hoists one beside
+`historyListState` and above `key(session)` in `rememberSaveable` with
+`SessionGroupCollapseState.Saver`, so the folds also survive a conversation switch, a
+trip to another destination and a configuration change.
+
+**A fold is the list's own item motion.** Collapsing removes the group's rows from the
+`LazyColumn`; they leave on the popup exit spring (`0.95/0.2`) they already use when
+deleted, and the headings and rows below take their new places on the critically damped
+`1/0.2` spring. The heading items carry the same `animateItem` placement spec as the
+rows they lead — previously only rows had it, so a heading would jump to its new offset
+on the first frame while its rows glided after it. Unfolding inserts the rows with the
+same placement spring; because `animateItem`'s entry fade replays whenever a lazy row
+scrolls back into view (the reason entry is off for the list's rows), the fade is on
+only for the 300 ms after a group was opened and is `null` otherwise. The chevron's
+turn is the same `DisclosureChevron` spring the transcript's three disclosures use.
+
+**A folded group is still part of the history.** The heading keeps counting the rows it
+holds and a search still counts the rows under it; the fold does not reopen on a query.
+Select-all, however, speaks for the rows the list is drawing: `selectableSessionPaths`
+leaves a folded group's rows out of the set, so a tap cannot put a tick on a
+conversation the reader cannot see. A row selected before its group was folded stays
+selected and in the header's count — a fold is a view, not a deselection.
+
 ## Shapes, motion, icons
 
 **One corner above the library's.** The library's own radius is 16dp on every card,

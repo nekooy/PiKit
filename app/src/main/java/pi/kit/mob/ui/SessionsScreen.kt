@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -78,6 +79,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -96,6 +98,7 @@ import pi.kit.mob.locales.Strings
 import pi.kit.mob.locales.strings
 import pi.kit.mob.pi.PiAgentSession
 import pi.kit.mob.pi.TurnInFlightException
+import pi.kit.mob.ui.chat.DisclosureChevron
 import pi.kit.mob.ui.kit.LocalPiBackdrop
 import pi.kit.mob.ui.kit.LocalPiHaptics
 import pi.kit.mob.ui.kit.LocalPiToast
@@ -174,6 +177,14 @@ import java.util.Locale
  * file with no record — every conversation written before chat mode existed — reads as
  * work and stays in the list an install already had. The search and the count are the
  * lens's too: a search cannot find a conversation the list is not showing.
+ *
+ * ## A group heading is a fold
+ *
+ * The pinned shelf and every workspace or time heading can be tapped: the rows under
+ * it fold away and come back. The state is a [SessionGroupCollapseState], optional
+ * here and remembered for this screen's own life by default; a caller that hoists it
+ * above `key(session)` also keeps the folds across a conversation switch. §13,
+ * *Navigation* has the gesture and its motion.
  */
 @Composable
 fun SessionsScreen(
@@ -231,6 +242,18 @@ fun SessionsScreen(
      */
     open: Boolean,
     drawerVisible: Boolean,
+    /**
+     * Which group headings the reader has folded shut, and their state.
+     *
+     * Optional so the screen works from its caller unchanged: the default remembers a
+     * state for this screen's own composition, which already survives a drawer close —
+     * the panel stays composed once warmed ([ConversationDrawerState.reachable]). The
+     * root hoists `historyListState` above `key(session)` for the same reason, and can
+     * pass its own state here (remembered, or `rememberSaveable` with
+     * [SessionGroupCollapseState.Saver]) to keep the folds across a conversation switch
+     * and a trip to another destination.
+     */
+    groupCollapse: SessionGroupCollapseState = remember { SessionGroupCollapseState() },
 ) {
     val text = strings
     // The first frame comes from the last listing, not from an empty list. The drawer is
@@ -391,6 +414,31 @@ fun SessionsScreen(
             }
         }
     }
+
+    // The list's two levels, lifted out of `ConversationList` because selection reads
+    // the same folds: the pinned shelf and the workspace/time sections the headings
+    // draw. `today` is the chat buckets' midnight; work mode has no time buckets.
+    val pinnedVisible = remember(visible) { visible.filter { it.pinned } }
+    val today = if (mode == AgentMode.CHAT) startOfDay(System.currentTimeMillis()) else 0L
+    val groups = remember(mode, visible, workspaces, defaultWorkspacePath, text, today) {
+        historyGroups(
+            mode = mode,
+            sessions = visible.filterNot { it.pinned },
+            workspaces = workspaces,
+            defaultPath = defaultWorkspacePath,
+            unknownLabel = text.sessions.groupUnknown,
+            chatLabels = ChatGroupLabels(
+                today = text.sessions.chatGroupToday,
+                yesterday = text.sessions.chatGroupYesterday,
+                week = text.sessions.chatGroupWeek,
+                month = text.sessions.chatGroupMonth,
+            ),
+            chip = { label, _ -> label },
+        )
+    }
+    // What Select-all can tick: only the rows the list is actually drawing. A folded
+    // group's rows are out of sight, so they are out of the set until it unfolds.
+    val selectablePaths = selectableSessionPaths(pinnedVisible, groups, mode, groupCollapse.collapsedKeys)
 
     fun exitSelection() {
         selecting = false
@@ -704,11 +752,11 @@ fun SessionsScreen(
                     )
 
                     else -> ConversationList(
-                        visible = visible,
+                        pinned = pinnedVisible,
+                        groups = groups,
+                        collapse = groupCollapse,
                         text = text,
                         mode = mode,
-                        workspaces = workspaces,
-                        defaultPath = defaultWorkspacePath,
                         selecting = selecting,
                         selected = selected,
                         snippets = snippets,
@@ -793,7 +841,11 @@ fun SessionsScreen(
                 // everything, then what happens to it, then out. The list is the same
                 // list, so the control that starts a selection and the controls that
                 // end one stand in the same place.
-                val visiblePaths = visible.map { it.path }.toSet()
+                // The rows the list draws — a folded group's rows are out of sight,
+                // so they are not rows this button can tick (see
+                // [selectableSessionPaths]). Rows selected before their group was
+                // folded stay in the set and in the header's count.
+                val visiblePaths = selectablePaths
                 val allVisibleSelected =
                     visiblePaths.isNotEmpty() && visiblePaths.all { it in selected }
                 DrawerActionButton(
@@ -860,7 +912,7 @@ fun SessionsScreen(
                     // nothing in it is not a selection the reader can do anything
                     // with. A search narrows it further, and selecting the matches is
                     // exactly what this button is for.
-                    enabled = visible.isNotEmpty(),
+                    enabled = selectablePaths.isNotEmpty(),
                     backdrop = drawerBackdrop,
                     onClick = {
                         // The entry into selection is the mode flip a reader feels
@@ -1053,17 +1105,25 @@ fun SessionsScreen(
  * The pinned shelf is announced by its own heading, and every section below it carries
  * its heading too: a workspace in work mode, the mode itself in chat mode. The heading
  * is what names a run of rows, and its count says how many that run holds.
+ *
+ * **A group heading is a disclosure.** It is the same control the transcript's three
+ * disclosures are: the whole row answers a tap, a chevron turns to say whether the
+ * group is open, and the spoken label says what the tap will do. Its state is the
+ * [SessionGroupCollapseState] the screen passes in, keyed by the group's identity so
+ * the folds outlive the list recompositions a search or a rescan starts. A folded
+ * heading keeps the count of the rows it holds: the count is a fact about the group,
+ * not about how much of it is unfolded.
  */
 @Composable
 private fun ConversationList(
-    visible: List<PiAgentSession.SessionSummary>,
+    pinned: List<PiAgentSession.SessionSummary>,
+    groups: List<SessionGroup>,
+    collapse: SessionGroupCollapseState,
     /** The list's scroll position, owned by the root so a rebuild keeps it. */
     listState: LazyListState,
     text: Strings,
     /** The launch mode the list is showing, which decides how its sections are named. */
     mode: AgentMode,
-    workspaces: List<Workspace>,
-    defaultPath: String,
     selecting: Boolean,
     selected: Set<String>,
     snippets: Map<String, String>,
@@ -1082,23 +1142,28 @@ private fun ConversationList(
     bottomInset: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val pinnedVisible = remember(visible) { visible.filter { it.pinned } }
-    val today = if (mode == AgentMode.CHAT) startOfDay(System.currentTimeMillis()) else 0L
-    val groups = remember(mode, visible, workspaces, defaultPath, text, today) {
-        historyGroups(
-            mode = mode,
-            sessions = visible.filterNot { it.pinned },
-            workspaces = workspaces,
-            defaultPath = defaultPath,
-            unknownLabel = text.sessions.groupUnknown,
-            chatLabels = ChatGroupLabels(
-                today = text.sessions.chatGroupToday,
-                yesterday = text.sessions.chatGroupYesterday,
-                week = text.sessions.chatGroupWeek,
-                month = text.sessions.chatGroupMonth,
-            ),
-            chip = { label, _ -> label },
-        )
+    val collapsedKeys = collapse.collapsedKeys
+    val scope = rememberCoroutineScope()
+
+    // A group that has just been unfolded is the only place an entering row gets a
+    // fade. `Modifier.animateItem` replays its appearance animation every time an item
+    // enters composition — for a lazy list, every time a row scrolls back into view —
+    // which is why entry stays off everywhere else in this list. Scoping the fade to
+    // the length of one opening keeps what the unfold needs without the scroll replay
+    // that would make the whole drawer flicker.
+    var unfolding by remember { mutableStateOf(emptySet<String>()) }
+    val unfoldingNow = unfolding
+    fun toggleGroup(key: String) {
+        val nowCollapsed = collapse.toggle(key)
+        if (nowCollapsed) {
+            unfolding = unfolding - key
+        } else {
+            unfolding = unfolding + key
+            scope.launch {
+                delay(UNFOLD_FADE_MS)
+                unfolding = unfolding - key
+            }
+        }
     }
 
     LazyColumn(
@@ -1123,102 +1188,186 @@ private fun ConversationList(
         // highlighted rows from merging into one when they happen to be neighbours.
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        if (pinnedVisible.isNotEmpty()) {
+        if (pinned.isNotEmpty()) {
+            val pinnedCollapsed = PINNED_GROUP_COLLAPSE_KEY in collapsedKeys
             item(key = "heading-pinned") {
-                GroupHeading(text = text.sessions.pinned)
-            }
-            items(pinnedVisible, key = { it.path }) { item ->
-                ConversationRow(
-                    item = item,
-                    text = text,
-                    selecting = selecting,
-                    checked = item.path in selected,
-                    snippet = snippets[item.path],
-                    streaming = item.path in streamingPaths,
-                    unread = item.path in unreadPaths,
-                    pinned = true,
-                    current = item.path == currentPath,
-                    showTime = showTimes,
-                    actionsUp = item.path == menuPath,
-                    onToggleChecked = { onToggle(item.path) },
-                    onOpen = { onOpen(item) },
-                    onMenu = { bounds -> onMenu(item, bounds) },
-                    // A removed conversation leaves the list with the library's popup
-                    // exit spring instead of vanishing between two frames, and the rows
-                    // below it take their new places on a critically damped spring.
-                    // Entry stays off: a lazy row that replayed an entrance every time
-                    // it scrolled back would flicker the whole drawer. Placement has to
-                    // be on: with it off the rows below snap up on the frame the row is
-                    // removed, so for the length of the exit the fading title and its
-                    // successor are drawn in one rectangle — two titles in one place.
+                GroupHeading(
+                    heading = text.sessions.pinned,
+                    name = text.sessions.pinned,
+                    collapsed = pinnedCollapsed,
+                    strings = text,
+                    onToggle = { toggleGroup(PINNED_GROUP_COLLAPSE_KEY) },
+                    // The heading carries the rows' placement spring too: without it a
+                    // heading jumps to its new offset on the first frame while the
+                    // rows it leads glide there after it, leaving a gap that closes
+                    // over the next 200 ms. It has no entry or exit fade (see below).
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,
                         placementSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
-                        fadeOutSpec = GlassMotion.springOf(damping = 0.95f, response = 0.2f),
+                        fadeOutSpec = null,
                     ),
                 )
+            }
+            if (!pinnedCollapsed) {
+                items(pinned, key = { it.path }) { item ->
+                    ConversationRow(
+                        item = item,
+                        text = text,
+                        selecting = selecting,
+                        checked = item.path in selected,
+                        snippet = snippets[item.path],
+                        streaming = item.path in streamingPaths,
+                        unread = item.path in unreadPaths,
+                        pinned = true,
+                        current = item.path == currentPath,
+                        showTime = showTimes,
+                        actionsUp = item.path == menuPath,
+                        onToggleChecked = { onToggle(item.path) },
+                        onOpen = { onOpen(item) },
+                        onMenu = { bounds -> onMenu(item, bounds) },
+                        modifier = historyRowModifier(
+                            entering = PINNED_GROUP_COLLAPSE_KEY in unfoldingNow,
+                        ),
+                    )
+                }
             }
         }
         groups.forEach { group ->
+            val groupKey = group.collapseKey(mode)
+            val groupCollapsed = groupKey in collapsedKeys
             item(key = "workspace-" + group.key) {
-                GroupHeading(text = text.sessions.groupTitle(group.label, group.sessions.size))
-            }
-            items(group.sessions, key = { it.path }) { item ->
-                ConversationRow(
-                    item = item,
-                    text = text,
-                    selecting = selecting,
-                    checked = item.path in selected,
-                    snippet = snippets[item.path],
-                    streaming = item.path in streamingPaths,
-                    unread = item.path in unreadPaths,
-                    pinned = false,
-                    current = item.path == currentPath,
-                    showTime = showTimes,
-                    actionsUp = item.path == menuPath,
-                    onToggleChecked = { onToggle(item.path) },
-                    onOpen = { onOpen(item) },
-                    onMenu = { bounds -> onMenu(item, bounds) },
-                    // A removed conversation leaves the list with the library's popup
-                    // exit spring instead of vanishing between two frames, and the rows
-                    // below it take their new places on a critically damped spring.
-                    // Entry stays off: a lazy row that replayed an entrance every time
-                    // it scrolled back would flicker the whole drawer. Placement has to
-                    // be on: with it off the rows below snap up on the frame the row is
-                    // removed, so for the length of the exit the fading title and its
-                    // successor are drawn in one rectangle — two titles in one place.
+                GroupHeading(
+                    heading = text.sessions.groupTitle(group.label, group.sessions.size),
+                    name = group.label,
+                    collapsed = groupCollapsed,
+                    strings = text,
+                    onToggle = { toggleGroup(groupKey) },
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,
                         placementSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
-                        fadeOutSpec = GlassMotion.springOf(damping = 0.95f, response = 0.2f),
+                        fadeOutSpec = null,
                     ),
                 )
+            }
+            if (!groupCollapsed) {
+                items(group.sessions, key = { it.path }) { item ->
+                    ConversationRow(
+                        item = item,
+                        text = text,
+                        selecting = selecting,
+                        checked = item.path in selected,
+                        snippet = snippets[item.path],
+                        streaming = item.path in streamingPaths,
+                        unread = item.path in unreadPaths,
+                        pinned = false,
+                        current = item.path == currentPath,
+                        showTime = showTimes,
+                        actionsUp = item.path == menuPath,
+                        onToggleChecked = { onToggle(item.path) },
+                        onOpen = { onOpen(item) },
+                        onMenu = { bounds -> onMenu(item, bounds) },
+                        modifier = historyRowModifier(
+                            entering = groupKey in unfoldingNow,
+                        ),
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * A group's heading: a small word at the list's own gutter.
+ * The list's one row motion.
+ *
+ * A removed conversation leaves on the library's popup exit spring instead of vanishing
+ * between two frames, and the rows below it take their new places on a critically
+ * damped spring. Entry stays off for ordinary rows: a lazy row that replayed an
+ * entrance every time it scrolled back would flicker the whole drawer. Placement has
+ * to be on: with it off the rows below snap up on the frame the row is removed, so for
+ * the length of the exit the fading title and its successor are drawn in one rectangle
+ * — two titles in one place.
+ *
+ * The one time a row may fade in is a group that has just been unfolded ([entering]):
+ * those rows are new because the reader asked for them, not because the list
+ * scrolled, so the fade is scoped to that opening by the caller's short window.
+ */
+private fun LazyItemScope.historyRowModifier(entering: Boolean): Modifier = Modifier.animateItem(
+    fadeInSpec = if (entering) GlassMotion.fadeIn() else null,
+    placementSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+    fadeOutSpec = GlassMotion.springOf(damping = 0.95f, response = 0.2f),
+)
+
+/**
+ * A group's heading: a small word at the list's own gutter, and the fold's control.
  *
  * The library's `SmallTitle` measures 28dp on each side, which is the settings pages'
  * gutter and not this list's — a heading two steps in from the rows it heads reads as
- * another row. Drawn here so the heading and the row titles below it begin on one column.
+ * another row. Drawn here so the heading and the row titles below it begin on one
+ * column.
+ *
+ * The heading is the control that folds its group ([SessionGroupCollapseState]): a
+ * tap anywhere on the row toggles, and the trailing chevron turns to say which state
+ * the group is in. It is the transcript's [DisclosureChevron] — the same 16dp stroke,
+ * turning 180° on the same disclosure spring — so a fold in the drawer is the same gesture
+ * as a fold in a conversation. The arrow is decoration (`contentDescription = null`);
+ * the row's own semantics carry the name and count through its text, the control's
+ * verb through `onClickLabel` and the state through `stateDescription`, both from the
+ * string catalog.
+ *
+ * [name] is the group's name without its count: the `onClickLabel` says "Collapse
+ * app", not "Collapse app · 3".
  */
 @Composable
-private fun GroupHeading(text: String) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+private fun GroupHeading(
+    heading: String,
+    name: String,
+    collapsed: Boolean,
+    strings: Strings,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
         modifier = Modifier
+            .then(modifier)
             .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                stateDescription = if (collapsed) {
+                    strings.sessions.groupCollapsed
+                } else {
+                    strings.sessions.groupExpanded
+                }
+            }
+            // Like the rows it heads, the heading paints no press: the chevron's turn
+            // and the fold itself are the answer to the tap. The row is the target.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = if (collapsed) {
+                    strings.sessions.expandGroup(name)
+                } else {
+                    strings.sessions.collapseGroup(name)
+                },
+                onClick = onToggle,
+            )
             .padding(start = HEADING_GUTTER, end = HEADING_GUTTER)
             .padding(top = 10.dp, bottom = 4.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = heading,
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        DisclosureChevron(
+            expanded = !collapsed,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+    }
 }
 
 
@@ -1987,6 +2136,15 @@ private val LIST_BOTTOM = 112.dp
 
 /** How far the drawer's list fades into the field above it. */
 private val LIST_FADE = 20.dp
+
+/**
+ * How long an unfolded group's rows keep their one opening's entry fade.
+ *
+ * Covers the 80 ms fade and the placement spring's settle; long enough that the first
+ * rows composed by the expansion see the fade, short enough that a scroll a moment
+ * later is already the ordinary no-entry list.
+ */
+private const val UNFOLD_FADE_MS = 300L
 
 /** The drawer's gutter: the heading, the field and the group headings share it. */
 private val HEADING_GUTTER = 20.dp

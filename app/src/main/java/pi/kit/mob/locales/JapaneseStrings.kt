@@ -65,6 +65,7 @@ internal object JapaneseStrings : Strings {
         override val regenerate = "再生成"
         override val editAndResend = "メッセージを編集"
         override val editingMessage = "メッセージを編集中"
+        override val waitingReply = "応答中…"
         override val sessions = "会話履歴"
         override val newSession = "新しい会話"
         override val compacting = "コンテキストを圧縮中…"
@@ -263,6 +264,10 @@ internal object JapaneseStrings : Strings {
         override val cancelSelection = "選択を解除"
 
         override fun groupTitle(name: String, count: Int) = "$name · $count"
+        override fun collapseGroup(name: String) = "「$name」を折りたたむ"
+        override fun expandGroup(name: String) = "「$name」を展開する"
+        override val groupExpanded = "展開中"
+        override val groupCollapsed = "折りたたみ中"
         override val groupUnknown = "ワークスペース未記録"
         override val emptyHeading = "保存された会話はありません"
         override val empty = "Pi が返信すると、会話がディスクに保存されます。"

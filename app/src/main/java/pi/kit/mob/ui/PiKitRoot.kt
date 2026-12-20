@@ -342,6 +342,14 @@ private fun RootContent(
     // inside it was recreated with it — which is why coming back to the drawer showed its
     // top instead of the row that was tapped (measured: row 12, back on row 0).
     val historyListState = rememberLazyListState()
+    // The drawer's folded groups, held beside its scroll position for the same
+    // reason: `key(session)` rebuilds the chat page on a conversation switch, and a
+    // fold the reader made is a preference about the list rather than a fact about
+    // the conversation it happened beside. Remembered saveably so a configuration
+    // change does not reopen sections the reader shut.
+    val sessionGroupCollapse = rememberSaveable(saver = SessionGroupCollapseState.Saver) {
+        SessionGroupCollapseState()
+    }
     // The drawer's motion, for the same reason and one step further: opening a
     // conversation from the list both starts the drawer's close and replaces the page
     // behind it. The close has to be animated by something the page rebuild cannot
@@ -519,6 +527,7 @@ private fun RootContent(
                     drawer = drawer,
                     rootScope = scope,
                     historyListState = historyListState,
+                    sessionGroupCollapse = sessionGroupCollapse,
                     onOpenTerminal = { destination = Destination.Terminal },
                     onOpenFiles = { destination = Destination.Files },
                     onOpenSettings = {
@@ -642,6 +651,7 @@ private fun ChatTab(
      */
     rootScope: kotlinx.coroutines.CoroutineScope,
     historyListState: androidx.compose.foundation.lazy.LazyListState,
+    sessionGroupCollapse: SessionGroupCollapseState,
     onOpenTerminal: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -780,6 +790,7 @@ private fun ChatTab(
             rootScope = rootScope,
             currentPath = state.sessionFile ?: openedPath,
             historyListState = historyListState,
+            sessionGroupCollapse = sessionGroupCollapse,
             onOpenTerminal = onOpenTerminal,
             onOpenFiles = onOpenFiles,
             onOpenSettings = onOpenSettings,

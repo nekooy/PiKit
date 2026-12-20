@@ -229,6 +229,9 @@ interface Strings {
 
         /** The composer's strip while a prompt is being modified. */
         val editingMessage: String
+
+        /** The breathing-dot row shown after a prompt is sent and before its reply starts. */
+        val waitingReply: String
         val sessions: String
         val newSession: String
         val compacting: String
@@ -723,6 +726,25 @@ interface Strings {
          * it for the same reason — the list under the heading is what the number counts.
          */
         fun groupTitle(name: String, count: Int): String
+
+        /**
+         * A group heading's spoken action: what a tap on the heading will do.
+         *
+         * The heading's visible label is its name and count, which a screen reader
+         * reads from the text. This is the control's `onClickLabel`, the place the
+         * transcript's disclosures put their verb too: "Collapse app", not "app".
+         * The name is in the sentence so the action says which run it folds.
+         */
+        fun collapseGroup(name: String): String
+        fun expandGroup(name: String): String
+
+        /**
+         * A group heading's current fold state, read after its name by a screen
+         * reader: the chevron's rotation is a visual mark only, and its glyph is
+         * decoration inside the labelled control.
+         */
+        val groupExpanded: String
+        val groupCollapsed: String
 
         /**
          * The group for conversations whose file recorded no workspace at all.

@@ -1,11 +1,18 @@
 package pi.kit.mob.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -50,9 +57,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -566,10 +576,8 @@ internal fun ToolCallRow(item: ChatItem.Tool, text: Strings) {
         // composed inside `if`, so the exit plays over the output the reader was reading.
         AnimatedVisibility(
             visible = expanded && !running,
-            enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.28f)) +
-                fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f)),
-            exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
-                fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.22f)),
+            enter = disclosureEnter(),
+            exit = disclosureExit(),
             label = "toolOutput",
         ) {
             Column {
@@ -805,12 +813,13 @@ internal fun DisclosureRow(
  * tappable row should hear what the row does, and an arrow inside it is decoration.
  * Each caller passes its own through `onClickLabel`.
  *
- * ## Why the turn is a 160 ms tween
+ * ## Why the turn is the disclosure spring now
  *
- * It was the design language's fast spatial spring, and Miuix publishes no motion
- * tokens to inherit — the chevron is the one thing on this page that moves on a tap,
- * and a rotation this small is over before a spring's settle is readable. A short
- * tween is the whole of the motion, named here rather than at three call sites.
+ * The 160 ms tween was the one raw clock on this page. Beside the panels it opens —
+ * which are on the library's springs — it finished while the height was still moving
+ * and made the same tap read as two unrelated motions. The same critically damped
+ * spring as the height in [disclosureEnter] carries the arrow through its turn:
+ * short, no overshoot, and it settles with the panel it belongs to.
  */
 @Composable
 internal fun DisclosureChevron(
@@ -820,7 +829,7 @@ internal fun DisclosureChevron(
 ) {
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(durationMillis = CHEVRON_TURN_MILLIS),
+        animationSpec = GlassMotion.springOf(damping = 1f, response = 0.24f),
         label = "disclosure-chevron",
     )
     Icon(
@@ -836,8 +845,34 @@ internal fun DisclosureChevron(
 /** One size for every disclosure arrow on the page. */
 private val CHEVRON_SIZE = 16.dp
 
-/** How long the chevron takes to turn over. Short: it is a state, not a journey. */
-private const val CHEVRON_TURN_MILLIS = 160
+/**
+ * The enter and exit of a transcript disclosure.
+ *
+ * Three rows on this page fold something: the turn band's steps, a message's
+ * reasoning and a tool call's output. Their old enter used one slow spring for both
+ * height and opacity, so the content spent most of the travel half-transparent and
+ * the default `expandVertically` clip left a hard, cheap-looking cut at the fold.
+ * Here the height is the library's own bar spring — critically damped, 0.30 s to
+ * open and a faster 0.15 s to close — while the ink is fully legible 80 ms in
+ * (`GlassMotion.fadeIn`) and leaves on the 150 ms `fadeOut` so a dismissal is not a
+ * flicker. No vertical travel is added: combined with the growing clip it exposed the
+ * tail of the last line before the first one, which read as a broken fragment rather
+ * than a disclosure.
+ *
+ * The values are Miuix's, not a local dialect: the same pair the library uses for a
+ * top bar opening and collapsing. A panel that changes height and its opacity must
+ * not run on two unrelated clocks, which is what the previous same-spring fade got
+ * wrong in the other direction — opacity was still catching up long after the block
+ * had settled.
+ */
+internal fun disclosureEnter(): EnterTransition =
+    expandVertically(animationSpec = GlassMotion.barExpand()) +
+        fadeIn(animationSpec = GlassMotion.fadeIn())
+
+/** The faster collapse, with its ink gone before the height finishes returning. */
+internal fun disclosureExit(): ExitTransition =
+    shrinkVertically(animationSpec = GlassMotion.barCollapse()) +
+        fadeOut(animationSpec = GlassMotion.fadeOut())
 
 /**
  * The row that opens a message's reasoning.
@@ -1288,6 +1323,51 @@ private val PILL_HEIGHT = 28.dp
 private val PILL_INSET = 10.dp
 private val PILL_MARK_GAP = 5.dp
 private val LIVE_DOT_SIZE = 6.dp
+
+/**
+ * The one breath of colour between a sent prompt and its reply's first token.
+ *
+ * A single solid accent disc at the answer's prose margin — not a three-dot typing
+ * pill and not a labelled badge. It breathes only by opacity and scale, one
+ * oscillation on a 900 ms ease curve; both are read in `graphicsLayer`, so the 60 fps
+ * pulse costs a redraw and never a recomposition. There is no visible text by design;
+ * the unlabeled dot carries the sentence as its content description for a screen
+ * reader.
+ */
+@Composable
+internal fun WaitingReplyIndicator(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val clock = rememberInfiniteTransition(label = "waitingReply")
+    val breath = clock.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = WAITING_BREATH_MILLIS, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "waitingReplyBreath",
+    )
+    Box(
+        modifier
+            .size(WAITING_DOT_SIZE)
+            .graphicsLayer {
+                val level = breath.value
+                alpha = WAITING_DOT_MIN_ALPHA + (1f - WAITING_DOT_MIN_ALPHA) * level
+                val scale = WAITING_DOT_MIN_SCALE + (1f - WAITING_DOT_MIN_SCALE) * level
+                scaleX = scale
+                scaleY = scale
+            }
+            .background(MiuixTheme.colorScheme.primary, CircleShape)
+            .semantics { contentDescription = label },
+    )
+}
+
+private const val WAITING_BREATH_MILLIS = 900
+private const val WAITING_DOT_MIN_ALPHA = 0.42f
+private const val WAITING_DOT_MIN_SCALE = 0.82f
+private val WAITING_DOT_SIZE = 10.dp
 
 /**
  * The radius of an inset panel inside a card — a tool's output, a message's reasoning.

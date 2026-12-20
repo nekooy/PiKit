@@ -634,6 +634,13 @@ takes the same padding (§9.2).
 - **A `remember` key is not a lambda.** `remember(onSelect) { … }` re-runs every
   recomposition because a call-site lambda is a new instance; key on the data and
   catch the callback with `rememberUpdatedState`.
+- **Editing a prompt invalidates every card below it, and only those.** The edited
+  prompt card stays at full contrast; `firstInvalidatedCardIndex` finds its card by
+  item key and each later card gets `graphicsLayer { alpha = 0.36f }` until Cancel —
+  do not recolour individual children, and do not dim the prompt itself. The composer
+  field is `TextFieldState`, and programmatic replacements call
+  `setTextAndPlaceCursorAtEnd`: the old String overload put the caret at offset 0 on
+  beginEdit (§7.3, §7.1).
 - **A content-sized bar does not `fillMaxWidth()` inside a width cap.**
   `fillMaxWidth` sets the *minimum* width, so a child under `Box(widthIn(max = …))`
   asks for exactly the cap — a two-character prompt drew an 86%-wide bar. Size from
@@ -716,7 +723,32 @@ appearing controls use fade plus scale; an opacity is the library's own pair
 (`GlassMotion.fadeIn()` 80 ms, `fadeOut()` 150 ms, both linear) and a colour the
 library's `navContent()`; a segmented control's thumb is `navIndicator()`. A page does
 not write a raw `spring(...)` of its own, and a raw `tween(...)` is a decision that has
-to say what it is for (the setup screen's breath, the disclosure chevron's turn).
+to say what it is for (the setup screen's breath, the waiting dot's 900 ms breath).
+
+**A disclosure opens its height on `GlassMotion.barExpand` and its ink on `fadeIn`.**
+The three transcript disclosures — the turn band's steps, a message's reasoning and a
+tool call's output — all call `disclosureEnter()` / `disclosureExit()` in
+`chat/Transcript.kt`: `barExpand` for the height with `fadeIn` for the ink,
+`barCollapse` / `fadeOut` on exit. Do not add a vertical slide inside the growing
+clip — it showed the tail of the last line first — and do not put opacity back on the
+height spring: the block became a half-transparent rectangle for the whole travel.
+The turn's hidden rows
+are still composed only while their `AnimatedVisibility` is shown (`keepFolded = true`
+keeps them in the data and the box keeps them out of measure while closed), and the
+chevron turns on the same `springOf(damping = 1f, response = 0.24f)`.
+
+**A streamed answer's growth is animated, not its words.** `MarkdownText`'s column
+uses `animateContentSize(GlassMotion.springOf(damping = 1f, response = 0.22f))` with
+`Alignment.TopStart`. The 80 ms parse cadence is unchanged; the animated size clips
+the growing bottom edge while the layout is already measured at its new height. Do
+not add a per-character typewriter — it reparses Markdown every frame — and do not
+put `animateItem` back on transcript rows (§7.3).
+
+**The wait for a first token is one accent dot at the answer margin**, not a
+three-dot pill or a labelled badge. `WaitingReplyIndicator` is 10dp, breathes opacity
+and scale on one 900 ms reverse tween in `graphicsLayer`, and has only a
+`contentDescription` (`Strings.Chat.waitingReply`). `awaitingFirstReply()` decides
+it; it ends at the first thinking/text/tool row and never shows while idle.
 
 **A scaled layer scales its clip.** A surface that is scaled into a frame — the morph
 menu's rows are the case — cannot be clipped with its own outline: the outline grows

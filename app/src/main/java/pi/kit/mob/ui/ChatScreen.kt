@@ -78,6 +78,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -214,6 +215,8 @@ import pi.kit.mob.ui.chat.PictureViewer
 import pi.kit.mob.ui.chat.PreparedImage
 import pi.kit.mob.ui.chat.SEND_IMAGE_MAX_EDGE
 import pi.kit.mob.ui.chat.dimensionNote
+import pi.kit.mob.ui.chat.disclosureEnter
+import pi.kit.mob.ui.chat.disclosureExit
 import pi.kit.mob.ui.chat.prepareImageForSend
 import pi.kit.mob.ui.chat.PromptPictures
 import pi.kit.mob.ui.chat.ReasoningBlock
@@ -221,6 +224,7 @@ import pi.kit.mob.ui.chat.ReasoningToggle
 import pi.kit.mob.ui.chat.ToolCallRow
 import pi.kit.mob.ui.chat.TurnSummaryData
 import pi.kit.mob.ui.chat.TurnSummaryRow
+import pi.kit.mob.ui.chat.WaitingReplyIndicator
 import pi.kit.mob.ui.chat.rememberFollowTail
 import pi.kit.mob.ui.chat.screenRect
 import pi.kit.mob.ui.chat.scrollToEnd
@@ -468,6 +472,8 @@ internal fun ChatScreen(
     currentPath: String?,
     /** The drawer's own scroll position, held by the root so a conversation change keeps it. */
     historyListState: LazyListState,
+    /** Which drawer groups are folded; held above `key(session)` so a conversation switch keeps it. */
+    sessionGroupCollapse: SessionGroupCollapseState,
     onOpenTerminal: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -594,11 +600,10 @@ internal fun ChatScreen(
      * was already in the composer is kept aside and comes back if the reader cancels.
      */
     fun beginEdit(target: EditTarget) {
-        if (composer.input.isNotBlank() || composer.attachments.isNotEmpty()) {
-            editBackup = composer.input to composer.attachments
-        } else {
-            editBackup = null
-        }
+        // Always keep the previous draft, including the empty one: an empty draft is
+        // still the state Cancel has to restore, and `null` here used to leave the
+        // edited prompt in the field after the mode had ended.
+        editBackup = composer.input to composer.attachments
         composer.input = parsePromptExtras(target.prompt.text).displayText
         composer.attachments = restoredAttachments(context, target.prompt)
         composer.notice = null
@@ -608,11 +613,17 @@ internal fun ChatScreen(
 
     fun cancelEdit() {
         editingPrompt = null
-        editBackup?.let { (draft, attachments) ->
+        val backup = editBackup
+        editBackup = null
+        if (backup != null) {
+            val (draft, attachments) = backup
             composer.input = draft
             composer.attachments = attachments
+        } else {
+            composer.input = ""
+            composer.attachments = emptyList()
         }
-        editBackup = null
+        focus.clearFocus()
     }
 
     // A conversation read from disk names its pictures by key, and the files behind those
@@ -941,7 +952,10 @@ internal fun ChatScreen(
     // stay the same instances — a turn that settles would otherwise keep
     // `showMeta = false` and never gain its timestamp.
     val rows = remember(state.items, state.turns, state.isStreaming, expandedTurns) {
-        transcriptRows(state, expandedTurns)
+        // Retain folded rows in the data for the answer card's animated fold. They
+        // are still never composed or measured while closed — `AnswerCardRows`
+        // gates them behind AnimatedVisibility — so this keeps the perf contract.
+        transcriptRows(state, expandedTurns, keepFolded = true)
     }
 
     // The conversation drawer, and the page it covers.
@@ -1031,6 +1045,7 @@ internal fun ChatScreen(
                 SessionsScreen(
                     session = session,
                     listState = historyListState,
+                    groupCollapse = sessionGroupCollapse,
                     onBack = { settlePage(false) },
                     onOpened = { settlePage(false) },
                     onOpenConversation = onOpenConversation,
@@ -1154,6 +1169,7 @@ internal fun ChatScreen(
                     composer.attachments = composer.attachments.filterNot { it.id == id }
                 },
                 editing = editingPrompt != null,
+                editingPromptKey = editingPrompt?.prompt?.key,
                 onCancelEdit = ::cancelEdit,
                 composerFocus = composerFocus,
                 composerFocusTick = composerFocusTick,
@@ -1662,6 +1678,8 @@ private fun ChatPage(
     onRemoveImage: (String) -> Unit,
     /** Whether a prompt has been put back into the composer for editing. */
     editing: Boolean,
+    /** The prompt whose card is being edited; everything below it is invalidated. */
+    editingPromptKey: String?,
     onCancelEdit: () -> Unit,
     composerFocus: FocusRequester,
     composerFocusTick: Int,
@@ -1786,6 +1804,10 @@ private fun ChatPage(
     // One card per subject, computed here rather than inside the item so the list
     // measures one item per turn instead of one per message. See [transcriptCards].
     val cards = remember(drawn) { transcriptCards(drawn) }
+    val invalidatedFrom = remember(cards, editingPromptKey) {
+        firstInvalidatedCardIndex(cards, editingPromptKey)
+    }
+    val awaitingFirstReply = state.awaitingFirstReply()
 
     val messageItems = rememberUpdatedState(state.items)
 
@@ -2092,10 +2114,24 @@ private fun ChatPage(
                                     // rows that meet here are the last of the previous card
                                     // and the first of this one, and the three numbers a
                                     // conversation is readable through are unchanged.
+                                    val invalidated = invalidatedFrom >= 0 && index >= invalidatedFrom
                                     Column(
-                                        Modifier.padding(
-                                            top = rowGap(cards.getOrNull(index - 1)?.rows?.lastOrNull(), card.rows.first()),
-                                        ),
+                                        Modifier
+                                            // Everything below the prompt being edited is the
+                                            // branch that the next send would replace. It stays
+                                            // readable but wears the disabled contrast until the
+                                            // edit is cancelled; the prompt itself (the subject)
+                                            // and the composer do not dim.
+                                            .then(
+                                                if (invalidated) {
+                                                    Modifier.graphicsLayer { alpha = INVALIDATED_MESSAGE_ALPHA }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .padding(
+                                                top = rowGap(cards.getOrNull(index - 1)?.rows?.lastOrNull(), card.rows.first()),
+                                            ),
                                     ) {
                                         val targetKey = card.rows.asReversed().firstNotNullOfOrNull { row ->
                                             (row as? TranscriptRow.Message)?.item?.let { item ->
@@ -2145,6 +2181,43 @@ private fun ChatPage(
                                                 onShowExtras = onShowPromptExtras,
                                                 onOpenPictures = onOpenPictures,
                                             )
+                                        }
+                                    }
+                                }
+                                // The breathing dot that fills the silence after a prompt
+                                // has gone out and before the first thinking/text/tool
+                                // fragment arrives. It is one permanently keyed item so
+                                // AnimatedVisibility can play its exit; when hidden it
+                                // measures zero and costs nothing.
+                                item(key = "waiting-reply") {
+                                    AnimatedVisibility(
+                                        visible = awaitingFirstReply,
+                                        enter = fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                                            scaleIn(
+                                                initialScale = 0.94f,
+                                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.24f),
+                                            ),
+                                        exit = fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                            scaleOut(
+                                                targetScale = 0.96f,
+                                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.18f),
+                                            ),
+                                        label = "waitingReplyVisibility",
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                // The dot stands where the answer's own prose
+                                                // starts (the card's 16dp inset) so the eye reads
+                                                // it as the beginning of the reply, not a badge
+                                                // in the page gutter.
+                                                .padding(
+                                                    start = ANSWER_CARD_INSET,
+                                                    top = PROMPT_GAP,
+                                                    bottom = 4.dp,
+                                                ),
+                                        ) {
+                                            WaitingReplyIndicator(label = text.chat.waitingReply)
                                         }
                                     }
                                 }
@@ -2716,12 +2789,19 @@ private fun ChatNotice(
 }
 
 /**
- * The composer's "modifying a message" strip.
+ * The composer's "modifying a message" mode.
  *
- * A prompt being modified is a mode of the field, so the field says so where the
- * reader is looking. The strip is one row of the composer's own furniture: the
- * inset wash the page uses for quoted material, the edit mark, and one cancel
- * answer. It is not a notice and it is not a toast — it stays while the mode does.
+ * A prompt being modified is a mode of the composer, but it is also a statement about
+ * the transcript below it. The old inset capsule was the one control in the composer
+ * that was not glass: a grey wash sitting on a band of glass chips and a glass frame,
+ * so it read as a notice from another app pasted over the conversation. It is now the
+ * same object as every other floating control on the page: `PiGlass.material()` on a
+ * 20dp continuous corner, with the accent's edit badge as its one filled mark and the
+ * cancel action as an accent verb rather than a second capsule inside a capsule.
+ *
+ * It is always composed and driven by `visible` so its exit still draws the row, and
+ * the height uses the same critically damped expand / faster collapse pair as every
+ * disclosure on this page (docs/UI.md, *Motion*).
  */
 @Composable
 private fun EditingStrip(
@@ -2730,52 +2810,87 @@ private fun EditingStrip(
     cancel: String,
     onCancel: () -> Unit,
 ) {
+    val shape = remember { GlassShape(PiCorner.radius) }
     AnimatedVisibility(
         visible = visible,
-        enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
-            fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.24f)),
-        exit = shrinkVertically(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)) +
-            fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
+        enter = expandVertically(animationSpec = GlassMotion.barExpand()) +
+            fadeIn(animationSpec = GlassMotion.fadeIn()),
+        exit = shrinkVertically(animationSpec = GlassMotion.barCollapse()) +
+            fadeOut(animationSpec = GlassMotion.fadeOut()),
         label = "editingStrip",
     ) {
-        Row(
-            modifier = Modifier
+        Box(
+            Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 12.dp)
+                .padding(top = 8.dp),
         ) {
             Surface(
-                color = PiTone.inset(),
-                shape = RoundedCornerShape(percent = 50),
-                contentColor = MiuixTheme.colorScheme.onSurface,
+                color = Color.Transparent,
+                shape = shape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .piGlass(shape),
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = MiuixIcons.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .background(
+                                MiuixTheme.colorScheme.primary.copy(alpha = EDITING_BADGE_ALPHA),
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MiuixTheme.colorScheme.primary,
+                        )
+                    }
                     Text(
                         text = label,
-                        modifier = Modifier.padding(start = 6.dp),
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .weight(1f),
                         style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(
                         text = cancel,
                         onClick = onCancel,
                         cornerRadius = PiCorner.radius,
-                        minHeight = 28.dp,
-                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        minHeight = 36.dp,
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         textStyle = MiuixTheme.textStyles.footnote1,
+                        // A verb beside the statement, not a filled pill inside a pill:
+                        // the accent ink is the same action language as the settings
+                        // rows' trailing verbs. The 36dp height keeps the touch target
+                        // while staying inside the glass banner's own silhouette.
+                        colors = ButtonDefaults.textButtonColors(
+                            color = Color.Transparent,
+                            disabledColor = Color.Transparent,
+                            textColor = MiuixTheme.colorScheme.primary,
+                            disabledTextColor = MiuixTheme.colorScheme.disabledOnSecondaryVariant,
+                        ),
                     )
                 }
             }
         }
     }
 }
+
+/** The washing behind the edit mark in [EditingStrip]: enough to read as a disc, not a button. */
+private const val EDITING_BADGE_ALPHA = 0.12f
 
 /**
  * The page with nothing in it yet: what this page is, and one tip out of the
@@ -3019,10 +3134,12 @@ private fun modelOptionId(profileId: String, model: String): String = "$profileI
 /**
  * One row of the transcript, after folding.
  *
- * The fold is computed into rows rather than applied inside the item composable
- * so the list can filter before it measures: a folded turn's hidden rows must not
- * be composed at all, or a long tool-using turn would still cost its full height
- * on every scroll frame.
+ * The fold is computed into rows rather than applied inside the item composable so
+ * the list can filter before it measures. [ChatPage] passes `keepFolded = true` for
+ * one job only — a folded row stays in the data as [Message.foldedByTurn] so the
+ * answer card can run its height animation over it; at rest an `AnimatedVisibility`
+ * removes those children from composition and measure, so a long tool-using turn
+ * still costs nothing on every scroll frame. The default path filters them out.
  */
 internal sealed interface TranscriptRow {
     val key: String
@@ -3063,6 +3180,15 @@ internal sealed interface TranscriptRow {
          * transcript with no turns at all, where every row is its own card anyway.
          */
         val turn: Int = UNGROUPED,
+        /**
+         * Whether this row is one of the steps a completed turn hides until opened.
+         *
+         * Only set when [transcriptRows] is called with `keepFolded = true`. The
+         * answer card wraps these rows in its animated disclosure, so the rows below
+         * the turn band glide into their places in both directions instead of the
+         * whole card changing height in one frame.
+         */
+        val foldedByTurn: Boolean = false,
     ) : TranscriptRow {
         override val key: String get() = item.key
     }
@@ -3178,6 +3304,29 @@ internal fun transcriptCards(rows: kotlin.collections.List<TranscriptRow>): kotl
 }
 
 /**
+ * The first transcript card invalidated by editing [editingPromptKey], or -1.
+ *
+ * Editing is a branch: sending replaces the answer to the edited prompt and everything
+ * after it. The prompt card itself is the subject of the edit and stays at full
+ * contrast; every card below it is context that is about to be replaced, so it takes
+ * the disabled ink until the edit is cancelled. Card indices, not item indices: a turn
+ * is one card even when its rows are numerous.
+ */
+internal fun firstInvalidatedCardIndex(
+    cards: List<TranscriptCard>,
+    editingPromptKey: String?,
+): Int {
+    if (editingPromptKey == null) return -1
+    val subject = cards.indexOfFirst { card ->
+        card is TranscriptCard.Prompt && card.row.key == editingPromptKey
+    }
+    return if (subject < 0) -1 else subject + 1
+}
+
+/** The disabled contrast of a transcript card below the prompt being edited. */
+private const val INVALIDATED_MESSAGE_ALPHA = 0.36f
+
+/**
  * Flattens the transcript into the rows to render, hiding finished turns.
  *
  * A finished turn shows its prompt, a summary row and its final reply; everything
@@ -3200,6 +3349,13 @@ internal fun transcriptCards(rows: kotlin.collections.List<TranscriptRow>): kotl
 internal fun transcriptRows(
     state: ConversationState,
     expanded: Set<Int>,
+    /**
+     * Keep the rows a folded turn hides in the returned list instead of dropping
+     * them, tagged [TranscriptRow.Message.foldedByTurn]. [ChatPage] asks for this so
+     * the answer card's `AnimatedVisibility` can animate the fold; the default is
+     * the measured-at-rest path every test and pure reader expects.
+     */
+    keepFolded: Boolean = false,
 ): kotlin.collections.List<TranscriptRow> {
     if (state.turns.isEmpty()) return state.items.map { TranscriptRow.Message(it) }
 
@@ -3306,10 +3462,12 @@ internal fun transcriptRows(
             rows += summaryRow(turn)
         }
 
-        // Hidden rows are dropped here, not inside the composable: a folded turn
-        // must not be measured at all, or it still costs its height on every
-        // scroll frame.
-        if (item.key in hidden && (turn < 0 || turn !in expanded)) {
+        // Hidden rows are dropped here by default, not inside the composable: a
+        // folded turn must not be measured at all, or it still costs its height on
+        // every scroll frame. The UI keeps them in the data only so the fold's
+        // AnimatedVisibility can play its exit over the real rows; when closed, that
+        // box composes and measures none of them.
+        if (item.key in hidden && (turn < 0 || turn !in expanded) && !keepFolded) {
             return@forEachIndexed
         }
 
@@ -3328,6 +3486,7 @@ internal fun transcriptRows(
                 (item.key in finalReplies && turnSettled(record)),
             // Which card this row is drawn in. See [TranscriptCard].
             turn = turn,
+            foldedByTurn = item.key in hidden,
         )
 
         if (record != null && record.isComplete && isPrompt && !summarised[turn]) {
@@ -3575,7 +3734,39 @@ private fun AnswerCardRows(
     var index = 0
     while (index < rows.size) {
         val row = rows[index]
-        if (index != answerIndex && row.isStepRow()) {
+        if (row.isFoldedByTurn()) {
+            // A turn's hidden work is one disclosure too. It used to appear and
+            // disappear as a new list of nodes — no height animation at all — while
+            // the two much smaller disclosures beside it glided. The rows stay in the
+            // data (transcriptRows(..., keepFolded = true)) so this box can play the
+            // same enter/exit over them; while it is closed AnimatedVisibility keeps
+            // its subtree out of composition and measure, which is the perf contract
+            // the old filter protected.
+            val start = index
+            while (index < rows.size && rows[index].isFoldedByTurn()) index++
+            val group = rows.subList(start, index)
+            val turn = turnOfRow(group.first())
+            val topGap = rowGap(previous, group.first())
+            AnimatedVisibility(
+                visible = turn in expandedTurns,
+                enter = disclosureEnter(),
+                exit = disclosureExit(),
+                label = "turnSteps-$turn",
+            ) {
+                Column(Modifier.padding(top = topGap)) {
+                    StepGroup(
+                        rows = group,
+                        text = text,
+                        expandedTurns = expandedTurns,
+                        onToggleTurn = onToggleTurn,
+                        thinkingAutoExpand = thinkingAutoExpand,
+                        onShowExtras = onShowExtras,
+                        onOpenPictures = onOpenPictures,
+                    )
+                }
+            }
+            if (turn in expandedTurns) previous = group.last()
+        } else if (index != answerIndex && row.isStepRow()) {
             val start = index
             while (index < rows.size && index != answerIndex && rows[index].isStepRow()) {
                 index++
@@ -3612,6 +3803,10 @@ private fun AnswerCardRows(
         }
     }
 }
+
+/** Whether this row is hidden by its turn's fold (see [TranscriptRow.Message.foldedByTurn]). */
+private fun TranscriptRow.isFoldedByTurn(): Boolean =
+    (this as? TranscriptRow.Message)?.foldedByTurn == true
 
 /** A tool call or an assistant fragment: one step of the turn's work. */
 private fun TranscriptRow.isStepRow(): Boolean = when (this) {
@@ -4862,10 +5057,8 @@ private fun AssistantBlock(
             )
             AnimatedVisibility(
                 visible = showThinking,
-                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.28f)) +
-                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f)),
-                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
-                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.22f)),
+                enter = disclosureEnter(),
+                exit = disclosureExit(),
                 label = "reasoningBlock",
             ) {
                 Column {
@@ -5138,13 +5331,40 @@ private fun Composer(
     // has to put away the selection toolbar the first one made possible.
     var fieldFocused by remember { mutableStateOf(false) }
 
+    // The field's editing state must be a `TextFieldState`, not the deprecated
+    // String overload. The old overload takes an immutable value and on a programmatic
+    // replacement (`beginEdit` puts the prompt back) resets a `TextFieldValue` with
+    // selection at offset 0 — the caret sat at the front of the restored prompt.
+    // `setTextAndPlaceCursorAtEnd` moves both the text and its selection to the end;
+    // while the reader types, the snapshot-flow below only forwards text to the
+    // screen state and never calls that helper, so the caret keeps the position the
+    // reader put it in.
+    val fieldState = remember { TextFieldState(value) }
+    val latestValue = rememberUpdatedState(value)
+    val latestOnValueChange = rememberUpdatedState(onValueChange)
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { text ->
+            if (text != latestValue.value) latestOnValueChange.value(text)
+        }
+    }
+    LaunchedEffect(value) {
+        // External edits — beginEdit, cancelEdit restoring the draft, `/clear`, a
+        // dropped queue put back by Stop — replace the text and put the caret at
+        // its end. The comparison stops a typed character echoing back from the
+        // snapshot flow above and resetting the selection mid-edit.
+        if (fieldState.text.toString() != value) fieldState.setTextAndPlaceCursorAtEnd(value)
+    }
+
     // Putting a prompt back into the field is only half of "back where it was": the
     // caret belongs at the end and the keyboard belongs up. The tick is the one-shot
-    // signal; the requester is the field's own node.
+    // signal; the requester is the field's own node. Calling the helper again here
+    // makes the end position atomic with `requestFocus`: the first focused frame is
+    // already the right caret, not one frame of offset 0 followed by a correction.
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(focusTick) {
         if (focusTick > 0) {
             withFrameNanos { }
+            fieldState.setTextAndPlaceCursorAtEnd(latestValue.value)
             focusRequester.requestFocus()
             keyboard?.show()
         }
@@ -5664,9 +5884,8 @@ private fun Composer(
                     // two lines looked like a rendering fault.
                     Box(Modifier.fillMaxWidth()) {
                         TextField(
+                            state = fieldState,
                             cornerRadius = PiCorner.radius,
-                            value = value,
-                            onValueChange = onValueChange,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 // The frame supplies the page gutter; this is the text's own
@@ -5705,7 +5924,10 @@ private fun Composer(
                                 },
                             enabled = inputEnabled,
                             label = "",
-                            maxLines = COMPOSER_MAX_LINES,
+                            lineLimits = TextFieldLineLimits.MultiLine(
+                                minHeightInLines = 1,
+                                maxHeightInLines = COMPOSER_MAX_LINES,
+                            ),
                             insideMargin = COMPOSER_FIELD_INSET,
                             // `main` is the field's own default and the style every other text
                             // field in the app already uses; the placeholder below is copied
@@ -5719,7 +5941,7 @@ private fun Composer(
                             colors = piFieldColors(background = Color.Transparent),
                             cursorBrush = piFieldCursor(),
                         )
-                        if (value.isEmpty()) {
+                        if (fieldState.text.isEmpty()) {
                             Text(
                                 text = placeholder,
                                 style = MiuixTheme.textStyles.main.copy(
@@ -6162,6 +6384,34 @@ private val MODULE_GAP = 8.dp
  */
 private val WIDE_TRANSCRIPT_WINDOW = 600.dp
 private val MAX_TRANSCRIPT_WIDTH = 560.dp + ANSWER_CARD_INSET * 2
+
+/**
+ * Whether a prompt is out and nothing has come back yet.
+ *
+ * The obvious test — `isStreaming && items.isEmpty()` — misses the state the page
+ * actually spends its time in: pi appends the reader's prompt and an empty
+ * `message_start` assistant row before the first token, so the list is not empty for
+ * the whole wait. This looks from the last prompt forward and asks whether any row
+ * there has something to show: a tool call is work, and an assistant row with text,
+ * reasoning, an error or a stop has already started the answer. An empty streaming
+ * assistant row is exactly what `drawsNothing` drops, which is the range the dot
+ * occupy. Pure so the boundary can be tested without a provider stream.
+ */
+internal fun ConversationState.awaitingFirstReply(): Boolean {
+    if (!isStreaming) return false
+    val prompt = items.indexOfLast { it is ChatItem.User }
+    if (prompt < 0) return false
+    return items.subList(prompt + 1, items.size).none { item ->
+        when (item) {
+            is ChatItem.Tool -> true
+            is ChatItem.Assistant ->
+                item.thinking.isNotBlank() || item.text.isNotBlank() ||
+                    item.error != null || item.status == ReplyStatus.Stopped
+
+            else -> false
+        }
+    }
+}
 
 /**
  * True for a row whose composable would return without drawing anything.
