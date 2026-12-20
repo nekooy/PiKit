@@ -2429,7 +2429,16 @@ private fun ChatPage(
                     // box under a panel that covers it — the chat page's bottom
                     // edge would follow a field it does not own. The band keeps the
                     // navigation strip and ignores the IME until the drawer closes.
-                    .bandBottom(imeInsets, barInsets, liftByIme = !historyOpen),
+                    .bandBottom(imeInsets, barInsets, liftByIme = !historyOpen)
+                    // The band grows upward from the keyboard, and a six-line edited
+                    // prompt plus the chips and the editing strip was taller than the
+                    // 720×1280 reference screen left between the IME and the header:
+                    // the strip landed at y=74..164 under the header's title and action
+                    // pill, with Cancel clipped to 12 px and untappable. The cap is the
+                    // same top clearance the transcript uses, so the composer cannot
+                    // enter the header's band; a field taller than the room that leaves
+                    // scrolls inside its own frame instead of pushing Cancel off-screen.
+                    .composerTopClearance(headerSpace),
             ) {
             // The notices are driven by the **live** flags and drawn from the last value each
             // had, so an exit plays over the strip the reader was looking at. Reading the
@@ -4186,6 +4195,34 @@ private fun Modifier.bandBottom(
 }
 
 /**
+ * Bounds the composer's content to the page height left below [clearance].
+ *
+ * The band is bottom-aligned and grows upward as the field wraps, so its height is
+ * its content's and nothing in `bandBottom` stops it from reaching the header. This
+ * modifier shrinks only the *available* height it hands inward (the platform's own
+ * constraint, minus the header's clearance); it reports the child's real measured
+ * height, not the clearance, so the transcript's tail padding and the jump-to-latest
+ * lift still count the band alone. With room to spare the composer is placed exactly
+ * as before — the clearance costs no blank space above it.
+ */
+private fun Modifier.composerTopClearance(clearance: Dp): Modifier = layout { measurable, constraints ->
+    val clear = clearance.roundToPx().coerceAtLeast(0)
+    val bounded = if (constraints.hasBoundedHeight) {
+        (constraints.maxHeight - clear).coerceAtLeast(0)
+    } else {
+        constraints.maxHeight
+    }
+    val inner = constraints.copy(
+        minHeight = constraints.minHeight.coerceAtMost(bounded),
+        maxHeight = bounded,
+    )
+    val placeable = measurable.measure(inner)
+    layout(placeable.width, placeable.height) {
+        placeable.placeRelative(0, 0)
+    }
+}
+
+/**
  * The band's bottom inset in px, for a measure or a draw.
  *
  * **One air, not two.** The band used to add 10dp above a keyboard and 15dp above the
@@ -5883,7 +5920,17 @@ private fun Composer(
                     // measurement — same `main` style, font padding off, at the field's own
                     // inside margin. A one-line hint, because the `!` hint that wrapped to
                     // two lines looked like a rendering fault.
-                    Box(Modifier.fillMaxWidth()) {
+                    // The frame's text area yields when the composer's top clearance
+                    // bounds the band: the action row is measured first at its full
+                    // height, and this box takes what is left and scrolls the field
+                    // inside it. Without the weight the text was measured first and
+                    // starved the row — on the 720×1280 reference screen the send disc
+                    // and the other three controls disappeared below the frame.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                    ) {
                         TextField(
                             state = fieldState,
                             cornerRadius = PiCorner.radius,
