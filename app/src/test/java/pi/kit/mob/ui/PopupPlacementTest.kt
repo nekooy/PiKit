@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pi.kit.mob.ui.kit.anchorCopyMotion
+import pi.kit.mob.ui.kit.anchoredMenuShadowAlpha
 import pi.kit.mob.ui.kit.popupRevealBounds
 import pi.kit.mob.ui.kit.menuSettleTrigger
 import pi.kit.mob.ui.kit.placeContextMenu
@@ -142,5 +143,27 @@ class PopupPlacementTest {
         assertEquals(chip.center.x + (target.center.x - chip.center.x) * 0.25f, frame.center.x)
         assertTrue(frame.center.y < chip.center.y && frame.center.y > target.center.y)
         assertEquals(chip, popupMorphBounds(chip, target, 0f, 0f))
+    }
+
+    @Test
+    fun aGlassButtonsMenuShadowIsAbsentAtTheButtonAndWholeAtThePanel() {
+        assertEquals(0f, anchoredMenuShadowAlpha(0f, 0f), 0f)
+        assertEquals(1f, anchoredMenuShadowAlpha(1f, 1f), 0f)
+        assertEquals(0.25f, anchoredMenuShadowAlpha(0.25f, 0f), 1e-4f)
+        assertEquals(0.75f, anchoredMenuShadowAlpha(0.25f, 0.75f), 1e-4f)
+        assertEquals("spring overshoot is clamped", 1f, anchoredMenuShadowAlpha(1.2f, 0.9f), 0f)
+        assertEquals("a negative rebound is clamped", 0f, anchoredMenuShadowAlpha(-0.2f, -0.1f), 0f)
+    }
+
+    @Test
+    fun aGlassButtonsMenuShadowNeverDropsBelowEitherSpringsProgress() {
+        var previous = 0f
+        for (step in 0..20) {
+            val progress = step / 20f
+            val alpha = anchoredMenuShadowAlpha(progress, progress * 0.75f)
+            assertTrue(alpha >= previous)
+            assertEquals(progress, alpha, 1e-4f)
+            previous = alpha
+        }
     }
 }

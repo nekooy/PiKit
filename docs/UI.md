@@ -344,6 +344,12 @@ ControlChip(
   endpoint the panel can only approximate at the end of a close. That is what makes the
   control become its menu, and what keeps both the opening and the closing frame from
   swapping one surface for another in a single step.
+  **The shadow belongs to the panel, not the button.** A glass control carries none, so
+  the morph may not borrow the settled panel's `Regular` halo at its button endpoint:
+  the glass body keeps alpha 1 for both endpoints, while the panel shadow is a separate
+  layer on `anchoredMenuShadowAlpha(sizeProgress, centerProgress)` — 0 when the frame is
+  the button, 1 at the settled panel. Do not fade the shared `visuals.alpha` instead:
+  that also dims the glass body and its bloom stroke, and breaks the endpoint match.
   The kit draws that morph itself: Miuix's
   `GlassTransformPopup` keeps its full-page dismiss layer composed through the exit
   spring, so a trigger tapped again before the panel finished leaving lost the tap in the

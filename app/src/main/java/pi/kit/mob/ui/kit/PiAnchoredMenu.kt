@@ -67,6 +67,7 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
+import top.yukonga.miuix.kmp.glass.glassShadow
 import top.yukonga.miuix.kmp.glass.glassSurface
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShape
@@ -88,6 +89,13 @@ internal val LocalPiMenuInteractive = staticCompositionLocalOf { true }
  * another. The button is hidden only because the panel's first frame is it: a second copy
  * left under the glass showed through as a ghost, and a copy left beside the growing frame
  * read as a pill standing next to its own menu.
+ *
+ * The panel's shadow is not part of that glass body. A glass control draws none, so the
+ * collapsed endpoint cannot carry the panel's `Regular` halo: the glass body keeps alpha
+ * 1 — its endpoints match a `shadow = null` control — while the shadow is a separate
+ * layer whose opacity is [anchoredMenuShadowAlpha], 0 at the button and 1 at the settled
+ * panel. Miuix's own `GlassTransformPopup` gates its shadow the same way when the anchor
+ * surface has no shadow.
  */
 @Composable
 internal fun BoxScope.PiAnchoredMenu(
@@ -195,7 +203,11 @@ internal fun BoxScope.PiAnchoredMenu(
     // fades the settled 24dp panel in over its 6dp rise.
     val shape = remember { GlassShape(PiCorner.popup) }
     val visuals = GlassPopupDefaults.visuals()
-    val material = glassSurface(backdrop, visuals)
+    // The glass body of an icon-button morph is the control at both endpoints and keeps
+    // alpha 1 throughout; the panel shadow is detached from it and gated separately.
+    val anchorMorph = anchorContent != null
+    val surfaceVisuals = if (anchorMorph) remember(visuals) { visuals.copy(shadow = null) } else visuals
+    val material = glassSurface(backdrop, surfaceVisuals)
     val shadowOutsets = remember(visuals.shadow) {
         val radius = visuals.shadow?.let { it.radius + maxOf(kotlin.math.abs(it.offsetX), kotlin.math.abs(it.offsetY)) } ?: 0f
         LayerOutsets((radius / GlassDefaults.SourceDensity).dp)
@@ -228,7 +240,28 @@ internal fun BoxScope.PiAnchoredMenu(
                 // Two children in both modes: the glass surface and the rows. The
                 // layout below measures each against the animated frame rather than
                 // letting a full-window host carry a whole-panel alpha.
-                Box(input.then(material(shape)))
+                if (anchorMorph && visuals.shadow != null) {
+                    val shadow = visuals.shadow
+                    val boundsProgress = geometry
+                    val centreProgress = center
+                    Box {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    alpha = anchoredMenuShadowAlpha(
+                                        boundsProgress?.value ?: 0f,
+                                        centreProgress?.value ?: 0f,
+                                    )
+                                    outsets = shadowOutsets
+                                }
+                                .glassShadow(shape, shadow),
+                        )
+                        Box(input.then(material(shape)))
+                    }
+                } else {
+                    Box(input.then(material(shape)))
+                }
                 menuRows()
             },
         ) { children, constraints ->
@@ -337,6 +370,8 @@ internal fun BoxScope.PiAnchoredMenu(
                 val left = localLeft.roundToInt()
                 val top = localTop.roundToInt()
                 background.placeWithLayer(left, top) {
+                    // A glass button's morph keeps its glass body at 1 at both endpoints
+                    // (the panel's shadow has its own layer); an ordinary morph fades.
                     alpha = if (anchorContent != null) 1f else opacity.value.coerceIn(0f, 1f)
                     outsets = shadowOutsets
                     translationX = localLeft - left
@@ -496,6 +531,19 @@ internal fun anchorCopyMotion(
         scale = scale,
     )
 }
+
+/**
+ * Opacity of the panel's own shadow during the button-to-menu morph.
+ *
+ * The control is a glass control and carries no shadow; the settled menu is a panel and
+ * carries the library's `Regular` shadow. The shadow therefore belongs to the emerging
+ * panel, not to either end: 0 at the button (0, 0), 1 at the settled panel (1, 1).
+ * `max` follows the further of the two springs — a frame that has the settled width but
+ * not the settled centre is already a panel, not the button — and the clamp absorbs the
+ * springs' overshoot, so an interrupted reverse continues from what is on screen.
+ */
+internal fun anchoredMenuShadowAlpha(sizeProgress: Float, centerProgress: Float): Float =
+    maxOf(sizeProgress, centerProgress).coerceIn(0f, 1f)
 
 /** Keep the visible scroll offset on exit without retaining the scroll gesture node. */
 private fun Modifier.retainedMenuScroll(scroll: ScrollState): Modifier = clearAndSetSemantics {}.layout { measurable, constraints ->

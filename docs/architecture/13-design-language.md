@@ -524,6 +524,16 @@ Two row rules are behaviour rather than taste:
   the pill stood beside its own menu, and without the glyph copy the panel merely expanded
   from the button's bounds with nothing on the button moving.
 
+  The panel's `Regular` shadow is gated separately from that glass body: a glass control
+  carries none, so the collapsed endpoint must not show the settled panel's halo. The
+  glass body stays at alpha 1 for both endpoints (matching the button's `shadow = null`),
+  and a separate shadow layer follows `anchoredMenuShadowAlpha(sizeProgress, centerProgress)`
+  — 0 at the button, 1 at the settled panel, `max` of the two springs with the overshoot
+  clamped. Miuix's own `GlassTransformPopup` applies the same gate when its anchor surface
+  has no shadow; the kit's hand-written morph has to keep it. A whole-layer opacity is not
+  the tool: its shared `visuals.alpha` also dims the glass and its bloom stroke, which is
+  how the endpoints stopped matching before.
+
   An opaque button instead has to be **repainted** by the panel to land on its own pixels,
   and that was tried and removed. The panel painted `GlassTopAppBarDefaults.buttonFill()`
   under its glass and, in the second attempt, cut the whole disc again from the library's
@@ -795,6 +805,9 @@ because the strip version was worse:
   units is visibly wider than the object. A glass control is the page's own blurred
   body behind a bloom stroke, and over a light page that stroke is the whole edge:
   a shadow under it reads as a grey smudge around each disc rather than as depth.
+  In a button-to-menu morph the shadow is the panel's emerging surface, not the
+  control's: `anchoredMenuShadowAlpha` is 0 at the button endpoint and 1 at the settled
+  panel.
   The rule before the glass material was that a filled surface had no shadow either,
   because `Modifier.shadow` drew a squircle for every shape (a circle's shadow came
   out with flat corners) and the hand-drawn blur was re-rasterised every frame

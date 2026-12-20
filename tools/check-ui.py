@@ -55,6 +55,12 @@ review until a screen is a second material or a fourth palette:
      (§13). A menu, dialog or sheet is a panel over a scrim and keeps the library's
      own shadow; so does the drawer card's own `dropShadow`, which is none of these
      calls.
+     The button-to-menu morph is the seam between the two: its glass body stays at
+     alpha 1 to match the control at both ends, so the panel's `Regular` shadow
+     must not ride `glassSurface` — it is a separate layer gated by
+     `anchoredMenuShadowAlpha` in `PiAnchoredMenu.kt` (0 at the button, 1 at the
+     settled panel). Without the gate a full `Regular` halo appeared on the
+     button-sized first frame and outlived the collapse.
 
 A custom-content dialog may still compose `WindowDialog`/`WindowBottomSheet` itself
 (the kit's confirm shape does not fit a field or a crop frame); that is judgement,
@@ -273,6 +279,13 @@ def check_glass_shadow() -> int:
                     failures += 1
                     line = body.count("\n", 0, match.start()) + 1
                     print(f"  FAIL  {rel}:{line} `glassPanel` without `shadow = null`")
+        if path == UI / "kit/PiAnchoredMenu.kt":
+            if "anchoredMenuShadowAlpha(" not in body:
+                failures += 1
+                print(f"  FAIL  {rel} the anchor morph lost its shadow gate")
+            if "visuals.copy(shadow = null)" not in body:
+                failures += 1
+                print(f"  FAIL  {rel} the anchor morph's glassSurface still carries the panel shadow")
     return failures
 
 
