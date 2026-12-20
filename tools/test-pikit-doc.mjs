@@ -3,7 +3,7 @@
  * discovered — and really switched off by `--no-skills`.
  *
  * A static reading of `pi.skills` would only agree with our own interpretation.
- * This starts pi 1.8.0 itself, with a scratch agent directory whose `settings.json`
+ * This starts pi 1.10.0 itself, with a scratch agent directory whose `settings.json`
  * registers one local package carrying `skills/pikit-doc`, and reads the
  * `get_commands` response: the skill appears as `skill:pikit-doc` without flags,
  * disappears with `--no-skills` (and with the full chat set, `--no-skills

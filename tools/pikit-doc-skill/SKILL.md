@@ -2,10 +2,10 @@
 name: pikit-doc
 description: Use when the user asks about PiKit itself — what it is, how to use it, where a setting lives, what a permission tier allows, how the terminal, models, workspaces or chat mode work, how backup works, how to customise it, or how to change and build its source. This is PiKit's own documentation, shipped inside the Android app for offline reading on the phone.
 license: GPL-3.0-or-later
-compatibility: PiKit for Android 0.8.8 with bundled pi 1.8.0
+compatibility: PiKit for Android 0.8.8 with bundled pi 1.10.0
 metadata:
   pikit-version: "0.8.8"
-  pi-version: "1.8.0"
+  pi-version: "1.10.0"
   snapshot-date: "2026-12-20"
 ---
 
@@ -43,8 +43,8 @@ Never invent a setting, a file path or a command: say what remains unverified.
 
 ## What this snapshot is
 
-This copy documents **PiKit 0.8.8** (versionCode 31) with **bundled pi 1.8.0** and
-bootstrap tag `bootstrap-2026.11.29-r1+apt.android-7`. Snapshot date: 2026-12-20.
+This copy documents **PiKit 0.8.8** (versionCode 31) with **bundled pi 1.10.0** and
+bootstrap tag `bootstrap-2026.12.20-r1+apt.android-7`. Snapshot date: 2026-12-20.
 Those are build-time values; `Settings → About PiKit` and
 `$PREFIX/lib/node_modules/@earendil-works/pi-coding-agent/package.json` hold the live
 ones. `references/sources.md` says where each fact comes from and how to check it.

@@ -115,7 +115,7 @@ content layer avoids that without adding a derived-name exemption.
 
 **Chat mode never loads it.** A work launch (and a `pi` typed in the terminal)
 sees `skill:pikit-doc` in pi's `get_commands`; a chat launch passes `--no-skills`
-and pi 1.8.0's resource loader keeps only its explicit `--skill` paths in that
+and pi 1.10.0's resource loader keeps only its explicit `--skill` paths in that
 branch, so the package skill is gone with every other discovered skill
 (§17). No code passes `--skill` for chat, and the title generator also passes
 `--no-skills`. The `--no-skills` flags in `PiProcessLauncher.buildCommand` and

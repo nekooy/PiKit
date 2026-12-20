@@ -103,7 +103,7 @@ STAGING_ROOT = BUILD_ROOT / "staging"
 #: Bootstrap release pinned by this project. A newer tag is a periodic bump —
 #: MAINTAINING's table carries the apt-index comparison and the device pass that
 #: go with one — then rebuild.
-BOOTSTRAP_TAG = "bootstrap-2026.11.29-r1+apt.android-7"
+BOOTSTRAP_TAG = "bootstrap-2026.12.20-r1+apt.android-7"
 
 #: Termux apt repository. `Packages.xz` does not exist; `.bz2` is the smallest.
 APT_BASE = "https://packages.termux.dev/apt/termux-main"
@@ -227,6 +227,9 @@ PACKAGE_OVERRIDES = {
     # below the advisory-fixed line. GHSA-4qv8-2p9j-2685 / GHSA-f72v-6w45-q472 /
     # GHSA-xjj6-f33q-929c name >=8.12.2 fixed.
     "undici": "8.12.4",
+    # pi 1.10.0 pins 7.8.5; GHSA-rfgr-cjwv-66j6 names 7.0.0–7.8.5 vulnerable, and
+    # 7.8.6 is the first fixed release on the same line.
+    "semver": "7.8.6",
     # pi 1.8.0 pins 11.0.9; GHSA-3924-r96c-gp9w names 11.0.6–11.0.9 vulnerable, and
     # 11.0.10 is the first fixed release on the same line.
     "minimatch": "11.0.10",
@@ -1219,6 +1222,13 @@ def build_for(arch: str, flavor: str, pi_version: str | None, keep_staging: bool
     # like every other path in the tree, and the bootstrap's 83 registered
     # packages must survive the overlay replacing `status` on the device.
     write_dpkg_status(overlay_root, bootstrap, records)
+
+    # The 2026.12.20 bootstrap's openssl3 package records `etc/tls-3/certs ->
+    # ../tls/certs` in SYMLINKS.txt, but neither the bootstrap nor the index's
+    # packages ship that directory. It is OpenSSL's standard certs path; an empty
+    # directory is enough to make the link resolve (verify-runtime-image checks
+    # every link) and leaves the bootstrap archive itself untouched.
+    (overlay_root / "etc" / "tls" / "certs").mkdir(parents=True, exist_ok=True)
 
     # 3. pi ------------------------------------------------------------------
     pi_cache = vendor_pi(CACHE_DIR / "pi", pi_version)

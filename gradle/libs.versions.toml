@@ -1,7 +1,7 @@
 [versions]
 # AGP 9.x, and the pairing with Gradle is not free: AGP 9.5.3 refuses to apply on
 # anything below Gradle 9.6.0 ("Minimum supported Gradle version is 9.6.0"), and the
-# wrapper is kept at or above that floor — 9.9.3 at the last bump, which is also
+# wrapper is kept at or above that floor — 9.9.4 at the last bump, which is also
 # Gradle's current release.
 #
 # AGP 9 and not 8.13 because `compileSdk` 37 is an AAR floor: every AndroidX
@@ -21,10 +21,10 @@
 # for this app, not a conservative choice (§1).
 agp = "9.5.3"
 kotlin = "2.5.0"
-coreKtx = "1.19.1"
+coreKtx = "1.20.0"
 annotation = "1.11.0"
 lifecycle = "2.11.1"
-activityCompose = "1.13.0"
+activityCompose = "1.13.1"
 composeBom = "2026.12.00"
 coroutines = "1.11.0"
 serialization = "1.13.0"
@@ -48,7 +48,7 @@ jlatexmath = "0.2.0"
 # resolves the stable Compose 1.13.1 line through compose-bom 2026.12.00, which is
 # API-compatible with the release candidate the library was compiled against.
 #
-# 0.9.5-rc04 is the newest release, but rc03 removed `miuix-icons` and
+# 0.9.5-rc06 is the newest release (2026-12-10), but rc03 removed `miuix-icons` and
 # `miuix-glass-icons` in favour of `miuix-icons-symbol`, whose API draws every icon
 # through `MiuixIcons.Symbol` as a `VariableSymbol` rather than the `ImageVector`
 # call sites this app has. Migrating those call sites is its own change, so the pin
