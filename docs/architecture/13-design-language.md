@@ -529,7 +529,11 @@ Two row rules are behaviour rather than taste:
   glass body stays at alpha 1 for both endpoints (matching the button's `shadow = null`),
   and a separate shadow layer follows `anchoredMenuShadowAlpha(sizeProgress, centerProgress)`
   — 0 at the button, 1 at the settled panel, `max` of the two springs with the overshoot
-  clamped. Miuix's own `GlassTransformPopup` applies the same gate when its anchor surface
+  clamped. The two layers are siblings in one `Box`, whose default measure passes a zero
+  minimum to its children: the glass body carries `matchParentSize()`, because a
+  draw-only Box without it collapses to 0×0 and the panel draws as its shadow alone —
+  measured on the Files sort menu and the terminal roster the moment the gate landed.
+  Miuix's own `GlassTransformPopup` applies the same gate when its anchor surface
   has no shadow; the kit's hand-written morph has to keep it. A whole-layer opacity is not
   the tool: its shared `visuals.alpha` also dims the glass and its bloom stroke, which is
   how the endpoints stopped matching before.

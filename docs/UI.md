@@ -350,7 +350,11 @@ ControlChip(
   the morph may not borrow the settled panel's `Regular` halo at its button endpoint:
   the glass body keeps alpha 1 for both endpoints, while the panel shadow is a separate
   layer on `anchoredMenuShadowAlpha(sizeProgress, centerProgress)` — 0 when the frame is
-  the button, 1 at the settled panel. Do not fade the shared `visuals.alpha` instead:
+  the button, 1 at the settled panel. The shadow layer is a sibling of the glass body
+  inside one `Box`, and a `Box`'s default measure gives its children a zero minimum: the
+  body must carry `matchParentSize()` or a draw-only Box collapses to 0×0 and the panel
+  draws as its shadow alone (measured after the gate: the Files sort menu and the
+  terminal roster lost their glass). Do not fade the shared `visuals.alpha` instead:
   that also dims the glass body and its bloom stroke, and breaks the endpoint match.
   The kit draws that morph itself: Miuix's
   `GlassTransformPopup` keeps its full-page dismiss layer composed through the exit

@@ -257,7 +257,11 @@ internal fun BoxScope.PiAnchoredMenu(
                                 }
                                 .glassShadow(shape, shadow),
                         )
-                        Box(input.then(material(shape)))
+                        // The outer Box's default measure gives its children a zero
+                        // minimum: a draw-only Box without matchParentSize collapses to
+                        // 0×0 and the panel draws as its shadow alone (the Files sort
+                        // menu and the terminal roster did).
+                        Box(Modifier.matchParentSize().then(input).then(material(shape)))
                     }
                 } else {
                     Box(input.then(material(shape)))

@@ -286,6 +286,9 @@ def check_glass_shadow() -> int:
             if "visuals.copy(shadow = null)" not in body:
                 failures += 1
                 print(f"  FAIL  {rel} the anchor morph's glassSurface still carries the panel shadow")
+            if "matchParentSize().then(input).then(material(shape))" not in body:
+                failures += 1
+                print(f"  FAIL  {rel} the anchor morph's glass body lost its size inside the shadow Box")
     return failures
 
 
