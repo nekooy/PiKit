@@ -398,7 +398,12 @@ pair, and the heading's selection controls are `GlassIconButton`s sized 40dp —
 them sample that layer, use the one floating-control material and no shadow, and sit
 outside it as siblings, the
 heading's row repeating the panel's insets so the discs land on the same band the plain
-`IconButton`s occupied. The heading itself is the pixel wordmark
+`IconButton`s occupied. The mode switch's label colour follows the finger, not the
+committed mode: the library colours `selectedContentColor`/`contentColor` from
+`selectedIndex` and reports `onSelect` only on release, so `PiModeSwitch` passes the
+hovered index while a gesture is in flight (an Initial-pass pointer observer that does
+not consume the library's drag) and clears it on up or cancel. The heading itself is the
+pixel wordmark
 (`R.drawable.ic_pi_wordmark`, 26dp), not the app's name in type: the drawer is the screen
 the tapped icon opens. The row mark in multi-select is Miuix's `Checkbox` (26dp scaled into
 the row's 20dp line box, disabled so the row stays the only target) — do not hand-draw a

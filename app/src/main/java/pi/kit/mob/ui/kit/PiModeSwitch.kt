@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,13 +30,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import pi.kit.mob.data.AgentMode
 import pi.kit.mob.locales.Strings
@@ -136,12 +143,23 @@ fun PiModeSwitch(
         val glassWidth = with(density) {
             (glassSegmentWidthPx * 2 + GlassSegmentedTabRowDefaults.TabGap.toPx()).toDp()
         }
+        val glassCommittedIndex = if (mode == AgentMode.WORK) 0 else 1
+        // The tab the finger is over while a gesture is in flight, or -1 at rest. The
+        // library colours each label from `position == selectedIndex` and calls `onSelect`
+        // only on pointer-up, so passing the committed mode leaves the label white after
+        // the accent indicator has slid off it for the length of the drag. Observing the
+        // pointer ourselves and feeding the hovered index keeps the ink under the
+        // indicator — the same rule the API-33 fallback below follows with `thumbPx`.
+        var glassDragIndex by remember { mutableIntStateOf(-1) }
+        val glassGapPx = with(density) { GlassSegmentedTabRowDefaults.TabGap.toPx() }
+        val glassTrackPaddingPx = with(density) { GlassSegmentedTabRowDefaults.TrackPadding.toPx() }
+        val glassDirection = LocalLayoutDirection.current
         // One Miuix control, not a hand-drawn capsule: the library's segmented row owns
         // the glass track, the sliding indicator and the drag gesture. Both labels take
         // an equal share, which is the rule the old thumb also obeyed.
         GlassSegmentedTabRow(
             tabs = listOf(text.settings.modeWork, text.settings.modeChat),
-            selectedIndex = if (mode == AgentMode.WORK) 0 else 1,
+            selectedIndex = if (glassDragIndex >= 0) glassDragIndex else glassCommittedIndex,
             onSelect = { index ->
                 val target = if (index == 0) AgentMode.WORK else AgentMode.CHAT
                 if (target != mode) {
@@ -152,7 +170,42 @@ fun PiModeSwitch(
                 }
             },
             backdrop = backdrop,
-            modifier = modifier.width(glassWidth),
+            modifier = modifier
+                .width(glassWidth)
+                .pointerInput(glassGapPx, glassTrackPaddingPx, glassDirection) {
+                    awaitEachGesture {
+                        // The Initial pass reads the gesture before the library's own
+                        // pointer handler consumes every move in the Main pass; consuming
+                        // nothing here is what leaves the drag with the library.
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        val innerWidth = (size.width - glassTrackPaddingPx * 2).coerceAtLeast(0f)
+                        val rtl = glassDirection == LayoutDirection.Rtl
+                        fun indexAt(x: Float): Int = glassSegmentedTabIndexAt(
+                            xPx = x - glassTrackPaddingPx,
+                            trackWidthPx = innerWidth,
+                            gapPx = glassGapPx,
+                            rtl = rtl,
+                        )
+                        try {
+                            glassDragIndex = indexAt(down.position.x)
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                // Up or cancel: release the transient highlight. On a
+                                // cancel there is no `onSelect`, and the library springs
+                                // the indicator back to the committed tab; the label
+                                // colour has to return with it.
+                                if (!change.pressed) break
+                                glassDragIndex = indexAt(change.position.x)
+                            }
+                        } finally {
+                            glassDragIndex = -1
+                        }
+                    }
+                },
             height = MODE_SWITCH_HEIGHT,
             // The same body as every other floating control: the library's segmented
             // row defaults to `puredThinGlass`, whose light third layer is 40% white
@@ -313,6 +366,31 @@ private fun ModeSegment(
             maxLines = 1,
         )
     }
+}
+
+/**
+ * Which tab contains [xPx] on Miuix's `GlassSegmentedTabRow` track.
+ *
+ * Mirrors the library's own private `indexAt` for the pinned 0.9.5-rc01: [xPx] is
+ * measured from the padded track's leading edge and [trackWidthPx] is that inner width;
+ * the tabs are equal slots separated by [gapPx], so the boundary is not half the outer
+ * width. Kept as a pure function so that geometry is pinned by a JVM test — the glass
+ * path passes the pointer index to the library as its `selectedIndex`, and an index
+ * that disagreed with the indicator the library draws would re-create the mid-drag
+ * label-colour defect in the opposite direction.
+ */
+internal fun glassSegmentedTabIndexAt(
+    xPx: Float,
+    trackWidthPx: Float,
+    gapPx: Float,
+    tabCount: Int = 2,
+    rtl: Boolean = false,
+): Int {
+    if (tabCount <= 0) return 0
+    val x = if (rtl) trackWidthPx - xPx else xPx
+    val slot = ((trackWidthPx - gapPx * (tabCount - 1)) / tabCount).coerceAtLeast(0f)
+    if (slot <= 0f) return 0
+    return (x / (slot + gapPx)).toInt().coerceIn(0, tabCount - 1)
 }
 
 /** The outer capsule: 36dp of segment plus the pill's own 3dp inset on each side. */

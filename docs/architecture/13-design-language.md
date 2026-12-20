@@ -768,6 +768,22 @@ rgb(237) while the settings disc was rgb(251) — two materials in one footer. T
 settings control used to be an opaque `surfaceContainer` pill with a word; it is a disc
 now, since the mode switch beside it already names the only other thing the footer does.
 
+**The mode switch's label colour follows the indicator while dragging, not the
+committed mode.** Miuix's `GlassSegmentedTabRow` colours each label from
+`position == selectedIndex` and reports a drag's choice through `onSelect` only on
+pointer-up. Passing the committed mode therefore left the old label in `onPrimary`
+(white) after the accent pill had slid off it, and the label the pill was covering in
+`onSurface`, for the whole drag. `PiModeSwitch` observes the pointer on the Initial
+pass without consuming it, maps its x to the slot the library's own private `indexAt`
+would choose (`glassSegmentedTabIndexAt` — the boundary includes the gap, not half the
+outer width), and passes the hovered index as `selectedIndex` for the length of the
+gesture. The transient highlight is released in a `finally`, on up and on cancel alike,
+so a refused switch or a cancelled drag returns the indicator and the ink to the
+committed tab together. The API-33 fallback already keeps this rule through
+`thumbPx < maxOffset / 2`. The visible cost is that the hovered tab takes the library's
+selected type style and `selected` semantics during the gesture; that is the only
+colour lever the public API exposes.
+
 **A bar with no bar in it.** The reference drawing the page follows has no strip across
 the top: the content scrolls *under* the marks, fades out as it reaches them, and the
 marks are the only objects there. That is three decisions, and each was made
