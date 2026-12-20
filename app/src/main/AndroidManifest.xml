@@ -115,7 +115,20 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|fontScale"
             android:exported="true"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <!--
+                The in-app jump links the bundled pikit-doc skill hands the reader:
+                pikit://settings/<page>. Navigation only — MainActivity parses the
+                static route table and opens the settings page; it changes nothing.
+                The launcher aliases below stay the app's only home-screen entries.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pikit" android:host="settings" />
+            </intent-filter>
+        </activity>
 
         <activity-alias
             android:name=".ui.LauncherDark"

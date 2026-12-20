@@ -31,7 +31,7 @@ SKILL_ROOT = REPO_ROOT / "tools" / "pikit-doc-skill"
 SKILL_FILE = SKILL_ROOT / "SKILL.md"
 REQUIRED_TOPIC_TERMS = {
     "getting-started.md": ("First run", "Slash commands", "Attachments"),
-    "settings.md": ("Model & provider", "Maintenance & repair", "Backup & restore"),
+    "settings.md": ("Model & provider", "Maintenance & repair", "Backup & restore", "pikit-settings", "pikit://settings"),
     "permissions-and-storage.md": ("three tiers", "workspace-write", "Check storage"),
     "terminal.md": ("key bar", "pkg install", "pi /login"),
     "models-and-workspaces.md": ("thinking level", "workspaces", "model catalogue"),
@@ -130,10 +130,18 @@ def main() -> int:
     pi_pin = json.loads((REPO_ROOT / "tools" / "image-versions.json").read_text(encoding="utf-8"))["pi"]
     check(metadata.get("pi-version") == pi_pin, "metadata.pi-version matches tools/image-versions.json")
     check("pikit-doc" in body and "Read next" in body, "body has the routing table")
+    check("pikit-settings" in body and "pikit://settings" in body,
+          "SKILL.md teaches the settings command and the in-app links")
+    check("explicitly asks" in body, "SKILL.md scopes a setting change to the user's explicit request")
 
     print("pikit-doc: links are complete")
     link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
-    linked = {m.split("#", 1)[0] for m in link_re.findall(text) if not m.startswith(("http://", "https://"))}
+    has_scheme = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+    linked = {
+        m.split("#", 1)[0]
+        for m in link_re.findall(text)
+        if not has_scheme.match(m) and not m.startswith("#")
+    }
     refs = sorted((SKILL_ROOT / "references").glob("*.md"))
     ref_names = {f"references/{p.name}" for p in refs}
     check(len(refs) > 0, f"references/ holds {len(refs)} file(s)")
@@ -146,7 +154,7 @@ def main() -> int:
         local_links = [
             m.split("#", 1)[0]
             for m in link_re.findall(ref_text)
-            if not m.startswith(("http://", "https://", "#"))
+            if not has_scheme.match(m) and not m.startswith("#")
         ]
         bad = [link for link in local_links if not (reference.parent / link).is_file()]
         check(not bad, f"{reference.name}: its {len(local_links)} local link(s) resolve")
@@ -202,6 +210,51 @@ def main() -> int:
     chat = (REPO_ROOT / "docs" / "architecture" / "17-work-and-chat.md").read_text(encoding="utf-8")
     check("pikit-doc" in baked and "pi.skills" in baked, "§3 documents the bundled skill")
     check("pikit-doc" in chat and "--no-skills" in chat, "§17 names the skill under --no-skills")
+
+    print("pikit-doc: self-service settings and in-app links")
+    settings_reference = (SKILL_ROOT / "references" / "settings.md").read_text(encoding="utf-8")
+    settings_script = REPO_ROOT / "tools" / "pikit-settings.sh"
+    check(settings_script.is_file(), "tools/pikit-settings.sh exists")
+    check(
+        "explicitly asks" in settings_reference
+        and "pikit-settings set" in settings_reference
+        and "pikit://settings/personalization" in settings_reference,
+        "settings.md teaches explicit-request changes and the page links",
+    )
+    check("tools/pikit-settings.sh" in build_apks.IMAGE_INPUTS,
+          "IMAGE_INPUTS names tools/pikit-settings.sh")
+    check("bin/pikit-settings" in builder.CONTENT_PATHS,
+          "bin/pikit-settings is in the content layer")
+    prefix_patch = load_module("pikit_doc_prefix_patch", REPO_ROOT / "tools" / "prefix_patch.py")
+    check(
+        "bin/pikit-settings" in prefix_patch.NEVER_REWRITE
+        and "share/pikit/pikit-settings.sh" in prefix_patch.NEVER_REWRITE,
+        "prefix_patch protects the settings wrapper and script",
+    )
+    settings_link_source = (
+        REPO_ROOT / "app/src/main/java/pi/kit/mob/ui/settings/SettingsLink.kt"
+    ).read_text(encoding="utf-8")
+    routes = sorted(set(re.findall(r"pikit://settings(?:/[a-z-]+)?", settings_reference)))
+    missing_routes = []
+    for route in routes:
+        segment = route.removeprefix("pikit://settings").lstrip("/")
+        if segment and f'"{segment}"' not in settings_link_source:
+            missing_routes.append(route)
+    check(not missing_routes, "every settings link in the skill is in SettingsLink's route table"
+          + ("" if not missing_routes else f" — missing {missing_routes}"))
+    try:
+        with tempfile.TemporaryDirectory() as temporary:
+            builder.install_settings_command(Path(temporary))
+            staged = Path(temporary) / "share" / "pikit" / "pikit-settings.sh"
+            wrapper = Path(temporary) / "bin" / "pikit-settings"
+            check(
+                staged.is_file() and wrapper.is_file()
+                and "pikit-settings.request" in staged.read_text(encoding="utf-8")
+                and "pikit-settings.values" in staged.read_text(encoding="utf-8"),
+                "install_settings_command stages the script and its wrapper",
+            )
+    except Exception as error:  # noqa: BLE001
+        check(False, f"install_settings_command could not run: {error}")
 
     print(f"\n{'PASS' if failures == 0 else 'FAIL'} — the bundled pikit-doc skill is well-formed and wired")
     return 0 if failures == 0 else 1

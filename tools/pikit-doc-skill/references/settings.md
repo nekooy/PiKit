@@ -11,6 +11,72 @@ The settings tab is a short root list in three sections:
 Every page is reached from the root; the back arrow returns. Labels below are the
 English catalog (the app also ships 简体中文 and 日本語; the same row is translated).
 
+## Changing a setting for the user
+
+When the user **explicitly asks you to change a setting** — not when they only ask
+where it is — change it yourself with the bundled `pikit-settings` command in a shell
+tool instead of describing the path. It goes through the running app, so the screen
+updates immediately and the change survives a restart.
+
+    pikit-settings list             # every changeable name, with its current value
+    pikit-settings get <name>       # one current value
+    pikit-settings set <name> <value>
+
+Read the current value first, change only what the user asked for, then report the old
+value and the new one. If the setting is not in this table — model profiles or API
+keys, the permission tier, avatars, the default workspace, instructions, chat presets —
+do not edit files or preferences yourself: give the matching page link below and say
+what to change there.
+
+| Name | Accepted values | Page link |
+|---|---|---|
+| `theme` | `system`, `light`, `dark` | `pikit://settings/personalization` |
+| `accent` | `blue`, `indigo`, `teal`, `green`, `amber`, `red`, `pink`, `purple` | `pikit://settings/personalization` |
+| `font_size` | `xxs`, `xs`, `s`, `m`, `l`, `xl`, `xxl` | `pikit://settings/personalization` |
+| `language` | `en`, `zh`, `ja` | `pikit://settings` |
+| `launcher_icon` | `light`, `dark` | `pikit://settings/personalization` |
+| `chat_web_access_default` | `off`, `on`, `last` | `pikit://settings/web-access` |
+| `show_avatars` | `true`, `false` | `pikit://settings/personalization` |
+| `show_history_time` | `true`, `false` | `pikit://settings/personalization` |
+| `show_message_time` | `true`, `false` | `pikit://settings/personalization` |
+| `chat_title_enabled` | `true`, `false` | `pikit://settings/personalization` |
+| `expand_thinking_while_streaming` | `true`, `false` | `pikit://settings/personalization` |
+| `open_new_on_launch` | `true`, `false` | `pikit://settings/personalization` |
+
+`pikit-settings` is available in **work mode** (chat hides this skill and all tools).
+In the `read-only` permission tier the command is refused, like any other command not
+on that tier's read-only list; say so and offer the page link. `workspace-write` and
+`full-access` allow it. `pikit-settings set` confirms the change by re-reading the
+app's snapshot (`$TERMUX_APP__FILES_DIR/pikit-settings.values`); a value already set
+is reported as success. Do not edit that snapshot or any preference file yourself.
+
+### In-app links
+
+Every page below has a `pikit://settings/...` link. Give it as a real Markdown link
+with a readable label in the user's language, for example:
+
+    [打开「个性化」设置](pikit://settings/personalization)
+
+Do not wrap the URL in backticks or print it as bare text: only a Markdown link is
+tappable, and bare `pikit://` text is not auto-linked. Tapping one opens PiKit on that
+page whether the app is already running or not; it only navigates and changes nothing.
+
+| Link | Page |
+|---|---|
+| `pikit://settings` | Settings root (language, model, web access, personalization, agent, backup, maintenance, about) |
+| `pikit://settings/model` | Model & provider |
+| `pikit://settings/web-access` | Web access |
+| `pikit://settings/personalization` | Personalization |
+| `pikit://settings/agent` | Agent settings |
+| `pikit://settings/backup` | Backup & restore |
+| `pikit://settings/maintenance` | Maintenance & repair |
+| `pikit://settings/about` | About PiKit |
+| `pikit://settings/licence` | Licence |
+| `pikit://settings/credits` | Credits |
+
+Any other path under `pikit://settings/...` opens the settings root. Prefer the most
+specific page for whatever remains for the user to do by hand.
+
 ## Model & provider
 
 The page stores **saved profiles**. A profile is a provider endpoint plus its

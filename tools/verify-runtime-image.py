@@ -117,6 +117,7 @@ REQUIRED_FILES = [
     "bin/rg",     # backs pi's `grep` tool
     "bin/fd",     # backs pi's `find` tool
     "bin/pi",
+    "bin/pikit-settings",
     "lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
     TERMUX_EXEC,
 ]

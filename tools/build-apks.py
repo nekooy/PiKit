@@ -139,6 +139,7 @@ IMAGE_INPUTS = (
     "tools/pikit-permissions.ts",
     "tools/pikit-chat-prompt.ts",
     "tools/pikit-web.ts",
+    "tools/pikit-settings.sh",
     "tools/storage-self-test.sh",
     # The bundled pikit-doc skill's source tree. Every file is copied into the
     # pikit-web package by build-runtime-image.py, so every file is an input: a

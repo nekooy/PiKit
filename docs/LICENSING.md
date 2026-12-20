@@ -39,7 +39,7 @@ Credits**, next to the build step that vendors it ([ARCHITECTURE
    the scripts under `tools/` that produce the bundled runtime image
    (`build-runtime-image.py`, `prefix_patch.py`, `pikit-relocate.js`,
    `pikit-dpkg.sh`, `pikit-permissions.ts`, `pikit-chat-prompt.ts`, `pikit-web.ts`,
-   `storage-self-test.sh`) — and, because the
+   `pikit-settings.sh`, `storage-self-test.sh`) — and, because the
    image is built from upstream sources rather than committed, the versions the
    image was built from, which `tools/build-runtime-image.py` pins (`BOOTSTRAP_TAG`,
    the `pi` version) and the image's `build-metadata.json` records.

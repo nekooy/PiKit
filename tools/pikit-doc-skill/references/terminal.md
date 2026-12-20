@@ -93,6 +93,10 @@ no `sudo`, no root and no `perl`.
 - `pikit-storage-check` (also **Check storage** in Maintenance) runs the
   storage self-test: uid and groups, runtime intact, per-link read and write
   probes, the delete guard, and the relocator boundary.
+- `pikit-settings list|get|set` reads and changes the app settings listed in
+  `settings.md` through the running app, e.g. `pikit-settings get theme` or
+  `pikit-settings set theme dark`; it is how the agent changes a setting the
+  user explicitly asked for, and it is refused in `read-only` mode.
 
 ## `pi` in the terminal
 

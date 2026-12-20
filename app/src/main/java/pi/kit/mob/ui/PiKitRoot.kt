@@ -98,6 +98,9 @@ import pi.kit.mob.ui.kit.PiDialogAnswers
 import pi.kit.mob.ui.kit.PiMotion
 import pi.kit.mob.ui.kit.PiToastProvider
 import pi.kit.mob.ui.kit.rememberLastPresent
+import pi.kit.mob.ui.settings.SettingsPage
+import pi.kit.mob.ui.settings.decodeSettingsPage
+import pi.kit.mob.ui.settings.encode
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -337,6 +340,20 @@ private fun RootContent(
     // the chat page rather than a mix of two transcripts.
     val session by host.active.collectAsStateWithLifecycle()
     var destination by remember { mutableStateOf(Destination.Chat) }
+    // The page an in-app pikit://settings/... link asked for, held until SettingsScreen
+    // has taken it. One-shot: the screen reports back and the root clears it, so a
+    // later visit through the drawer opens on the settings root as usual. Collected
+    // above the runtime gate: a cold start from a link keeps the request while the
+    // environment is still being checked or unpacked.
+    var pendingSettingsPage by remember { mutableStateOf<SettingsPage?>(null) }
+    LaunchedEffect(host) {
+        host.pendingSettings.collect { encoded ->
+            val requested = encoded ?: return@collect
+            pendingSettingsPage = decodeSettingsPage(requested)
+            destination = Destination.Settings
+            host.consumeSettings()
+        }
+    }
     // The drawer's scroll position, held **above** the conversation key. `key(session)`
     // rebuilds the chat page when the conversation changes, and a list state remembered
     // inside it was recreated with it — which is why coming back to the drawer showed its
@@ -559,6 +576,8 @@ private fun RootContent(
                     SettingsScreen(
                         session = session,
                         onBack = { destination = Destination.Chat },
+                        initialPage = pendingSettingsPage?.encode(),
+                        onInitialPageConsumed = { pendingSettingsPage = null },
                     )
                 }
             }

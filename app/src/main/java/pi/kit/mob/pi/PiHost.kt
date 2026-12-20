@@ -17,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -27,6 +28,7 @@ import pi.kit.mob.data.ChatPresetStore
 import pi.kit.mob.data.ProfileAddressing
 import pi.kit.mob.data.SessionGroupCollapseStore
 import pi.kit.mob.data.SessionModeStore
+import pi.kit.mob.data.SettingsRequestWatcher
 import pi.kit.mob.data.SettingsStore
 import pi.kit.mob.data.catalogueRefreshEnvironment
 import pi.kit.mob.data.replaceConfigFile
@@ -37,6 +39,9 @@ import pi.kit.mob.env.StorageAccess
 import pi.kit.mob.env.TermuxEnv
 import pi.kit.mob.locales.stringsFor
 import pi.kit.mob.terminal.TerminalSessionManager
+
+/** How often the host checks for one `pikit-settings set` request file. */
+private const val SETTINGS_REQUEST_POLL_MS = 120L
 
 /**
  * The app-wide half of the agent: the environment, the settings, and the conversations.
@@ -198,6 +203,26 @@ class PiHost private constructor(context: Context) {
     }
 
     /**
+     * The settings page an in-app `pikit://settings/...` link asked to open.
+     *
+     * `MainActivity` parses the URI through `SettingsLink` and leaves the page's
+     * encoded name here; `RootContent` consumes it once it has a composition to hand
+     * it to. Kept as the encoded string rather than the UI's `SettingsPage` type so
+     * this package does not depend on the screens; a new link replaces an unread one,
+     * like [pendingOpen].
+     */
+    private val _pendingSettings = MutableStateFlow<String?>(null)
+    val pendingSettings: StateFlow<String?> = _pendingSettings.asStateFlow()
+
+    fun requestSettings(encoded: String) {
+        _pendingSettings.value = encoded
+    }
+
+    fun consumeSettings() {
+        _pendingSettings.value = null
+    }
+
+    /**
      * The host's own scope, for work that must outlive a conversation.
      *
      * A conversation has a scope of its own; this one is for the environment (the
@@ -205,6 +230,21 @@ class PiHost private constructor(context: Context) {
      * conversation that asked for it was closed.
      */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    init {
+        // `pikit-settings set` leaves a request file in the app's private files
+        // directory; the agent's shell has this app's UID, so writing it is the
+        // simplest channel that needs no `am` helper (the bootstrap's exits silently
+        // from this UID on the emulator). Polling a single stat is cheap; 120 ms is
+        // short enough that the CLI's confirmation loop feels immediate.
+        val watcher = SettingsRequestWatcher(appContext.filesDir, settingsStore)
+        scope.launch {
+            while (isActive) {
+                runCatching { watcher.processPending() }
+                delay(SETTINGS_REQUEST_POLL_MS)
+            }
+        }
+    }
 
     /**
      * Whether this process already ran [ensureTerminalSetup]'s one-shot work.

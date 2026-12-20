@@ -83,6 +83,9 @@ const SECTIONS = [
       bash("cat > build.sh <<'EOF'\nrm -rf build\nEOF", true),
       bash("sh -c 'rm -rf build'", true),
       bash("git clone https://github.com/termux/termux-packages", true),
+      // The agent's settings command is an ordinary unlisted command in this tier:
+      // the receiver validates its closed allow-list.
+      bash("pikit-settings set theme dark", true),
     ],
   },
   {
@@ -170,6 +173,8 @@ const SECTIONS = [
       bash("find . -delete", false),
       // A command nothing has vouched for is refused, not assumed harmless.
       bash("python -c 'print(1)'", false),
+      // Read-only refuses the settings command too; the agent offers the page link.
+      bash("pikit-settings set theme dark", false),
       // A shell running a string is judged by the string.
       bash("sh -c 'rm -rf build'", false),
     ],

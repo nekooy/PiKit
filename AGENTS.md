@@ -812,6 +812,13 @@ prompt, which billed the idle gap to a turn that had already finished.
   the Miuix class rather than the file. Keep the reference inside the composable that
   draws with it (`ChatNotice`'s local is the pattern); the APK path desugars it, the JVM
   test path cannot.
+- **The bundled `am` silently does nothing from the app's own shell.** Measured on
+  the API 33 emulator: `am --version` prints the script's `0.8.1` and exits, but
+  `am broadcast …` and a direct `app_process … com.termux.termuxam.Am to-uri …` both
+  print nothing, exit 0 and deliver nothing from the app's UID (the same original
+  `am.apk` prints `#Intent;action=x;end` as the shell UID). Do not build an
+  agent-to-app channel on `am`; `pikit-settings` uses an atomic request file in the
+  app's private files directory and a watcher in `PiHost` (§3).
 - **The history starts at 0.1.0, which is the whole application as it then stood.**
   There is nothing before it to compare against, so `git log` and `git blame` answer
   "when did this appear" from that commit onwards. What explains *why* something is

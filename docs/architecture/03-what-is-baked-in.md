@@ -130,6 +130,40 @@ package's `pi.skills` entry and every linked reference. The file list is in
 `IMAGE_INPUTS` beside the other build inputs; the build metadata names
 `doc_skill` beside `web_extension`.
 
+## The agent's settings command
+
+The bundled skill tells a work-mode agent to change a setting the user **explicitly
+asks** to change with `pikit-settings`, and to hand out a `pikit://settings/...` link
+when the change is one it may not make or the user only asks where something is. The
+command is `share/pikit/pikit-settings.sh` with a `bin/pikit-settings` wrapper; both
+live in the content layer (`CONTENT_PATHS`) so an app update replaces them with the
+APK that knows their vocabulary, and both are in `prefix_patch.NEVER_REWRITE` and
+`IMAGE_INPUTS`.
+
+The write path is one request file in the app's private files directory,
+`<app files>/pikit-settings.request`. The shell runs as this app's UID, so it can write
+that directory while no other application can; `pikit-settings set` writes a sibling
+temporary file and renames it onto the request name, and `SettingsRequestWatcher` (a
+coroutine on `PiHost.scope`) claims it by renaming again before applying it through
+`SettingsStore.update`. That makes the change a file hand-off rather than an `am`
+broadcast: the bootstrap's TermuxAm helper exits silently from this app's UID on the
+emulator, so a broadcast would not have been reliable. `SettingsCommand` is the closed
+allow-list of names and values — presentation and behaviour switches only, never the
+permission tier, API keys, profiles, the chat prompt or a workspace path, so a request
+reachable from the agent cannot raise its own guard or rewrite a credential. An accepted
+change publishes the new `PiSettings` to the flow every page reads, so the screen moves
+immediately and the value persists.
+
+The read path is a derived snapshot, `<app files>/pikit-settings.values` (one
+`name=value` line per allowed setting), rewritten by `SettingsStore` on construction
+and every `publish`. `pikit-settings get` and `list` read it; `set` confirms by watching
+it change, and a value already at the requested one is success without a request. It is
+a projection of `pikit_settings`, never a second source of truth and not in a backup
+(§10.2). `tools/test-pikit-doc.py` checks the skill's links against `SettingsLink`'s
+route table and the script's build wiring; `SettingsCommandTest`, `SettingsRequestWatcherTest`
+and `SettingsLinkTest` pin the allow-list, the request and snapshot, the route parser
+and the Markdown link.
+
 ## The extension's licence
 
 `pikit-web` is part of PiKit and carries the project's GPLv3 licence; it has no

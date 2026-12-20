@@ -1,6 +1,6 @@
 ---
 name: pikit-doc
-description: Use when the user asks about PiKit itself — what it is, how to use it, where a setting lives, what a permission tier allows, how the terminal, models, workspaces or chat mode work, how backup works, how to customise it, or how to change and build its source. This is PiKit's own documentation, shipped inside the Android app for offline reading on the phone.
+description: Use when the user asks about PiKit itself — what it is, how to use it, where a setting lives or asks to change one, what a permission tier allows, how the terminal, models, workspaces or chat mode work, how backup works, how to customise it, or how to change and build its source. This is PiKit's own documentation, shipped inside the Android app for offline reading on the phone.
 license: GPL-3.0-or-later
 compatibility: PiKit for Android 0.8.8 with bundled pi 1.10.0
 metadata:
@@ -22,7 +22,9 @@ the repository nor the network. Only the source-work guide names files a checkou
 would have.
 
 Loading this skill is documentation only. It grants no permission to change files,
-settings or the device; do not change anything unless the user asked.
+settings or the device; do not change anything unless the user asked. Changing one of
+the settings listed below with `pikit-settings`, only when the user explicitly asks
+for that change, is the one exception; the page links below only navigate.
 
 ## Find facts in this order
 
@@ -59,7 +61,7 @@ The app's own data is `/data/data/pi.kit.mob/files`; the built-in workspace is
 | Question | Read |
 |---|---|
 | First run, the main screens, sending a message, slash commands, attachments | [references/getting-started.md](references/getting-started.md) |
-| Every page in Settings, and which control does what | [references/settings.md](references/settings.md) |
+| Every page in Settings, what each control does; changing a setting for the user and the `pikit://settings/...` links | [references/settings.md](references/settings.md) |
 | Permission tiers, the workspace write boundary, shared storage, the delete guard | [references/permissions-and-storage.md](references/permissions-and-storage.md) |
 | The terminal page: shells, key bar, `pkg`, `pi` in a terminal, the bundled environment | [references/terminal.md](references/terminal.md) |
 | Model profiles and endpoints, thinking levels, model catalogue, workspaces | [references/models-and-workspaces.md](references/models-and-workspaces.md) |
@@ -69,6 +71,25 @@ The app's own data is `/data/data/pi.kit.mob/files`; the built-in workspace is
 | Change PiKit's source, build it, run its checks, follow its hard constraints | [references/development.md](references/development.md) |
 | Which version this is, where a fact came from, how to verify it on the phone | [references/sources.md](references/sources.md) |
 | A problem: no model, a refusal, missing storage, a dead agent, stale docs | [references/troubleshooting.md](references/troubleshooting.md) |
+
+## Changing a setting, or linking to the page
+
+When the user **explicitly asks you to change a setting** — not merely where it
+lives — change it yourself with the bundled `pikit-settings` command (work mode only):
+
+- `pikit-settings get <name>` reads the current value; `pikit-settings set <name> <value>`
+  changes it through the running app, so the screen updates immediately and the change
+  survives a restart. Report the old value and the new one. Accepted names, values and
+  their pages are the table in [references/settings.md](references/settings.md#changing-a-setting-for-the-user).
+- A `read-only` permission tier refuses the command; say so and give the page link.
+- When the user has to do a change by hand, or only asks where something is, answer
+  with a **tappable Markdown link**, not only a verbal page path:
+  `[Open Personalization](pikit://settings/personalization)`. The static routes are in
+  the same reference; any other `pikit://settings/...` path opens the settings root.
+  Only a real Markdown link is tappable — do not put the URL in backticks or bare text.
+- Never edit preference files yourself, and never change the permission tier, API keys,
+  model profiles or the chat prompt: `pikit-settings` does not accept them, and those
+  are page-only changes. Point to the page with a link instead.
 
 ## Three facts people get wrong
 

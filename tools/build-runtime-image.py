@@ -256,6 +256,7 @@ CONTENT_PATHS_ENTRY = "CONTENT-PATHS.txt"
 CONTENT_PATHS = (
     "bin/pi",
     "bin/pikit-relocate",
+    "bin/pikit-settings",
     "bin/pikit-storage-check",
     "etc/apt/apt.conf.d/99pikit-relocate",
     "lib/node_modules/@earendil-works",
@@ -1453,6 +1454,7 @@ def install_relocator(overlay_root: Path) -> None:
 
     install_permissions_extension(overlay_root)
     install_chat_prompt_extension(overlay_root)
+    install_settings_command(overlay_root)
 
     apt_conf = overlay_root / "etc" / "apt" / "apt.conf.d"
     apt_conf.mkdir(parents=True, exist_ok=True)
@@ -1661,6 +1663,44 @@ def install_storage_self_test(overlay_root: Path) -> None:
         ),
     )
     log("installed the storage self-test (bin/pikit-storage-check)")
+
+
+def install_settings_command(overlay_root: Path) -> None:
+    """
+    Installs `pikit-settings`, the in-app agent's way to change a setting the user
+    explicitly asked it to change, and to read the derived snapshot of the ones it
+    may touch.
+
+    The script lives in `share/pikit` (inside the content layer, so an app update
+    replaces it with the APK that knows its vocabulary) and is reachable as
+    `bin/pikit-settings` so both the agent's shell and a terminal can run it by name.
+    It broadcasts to the app's non-exported `SettingsReceiver`; the receiver and
+    `SettingsCommand` hold the allow-list. Documented by the bundled `pikit-doc`
+    skill's `references/settings.md`.
+    """
+    source = REPO_ROOT / "tools" / "pikit-settings.sh"
+    if not source.is_file():
+        raise SystemExit(f"missing {source}; it is part of the build, not generated")
+
+    staged = overlay_root / "share" / "pikit" / source.name
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    # Written with Unix line endings. Its shebang already names this app — the
+    # script is listed in `prefix_patch.NEVER_REWRITE`, like the storage self-test,
+    # so the rewrite cannot touch the literal action and component names it sends.
+    text = source.read_text(encoding="utf-8").replace("\r\n", "\n")
+    staged.write_text(text, encoding="utf-8", newline="\n")
+
+    bin_dir = overlay_root / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    write_executable(
+        bin_dir / "pikit-settings",
+        "#!/data/data/{}/files/usr/bin/sh\n"
+        "# Reads and changes PiKit's own settings. See pikit-doc -> settings.md.\n"
+        "exec \"$PREFIX/bin/sh\" \"$PREFIX/share/pikit/{}\" \"$@\"\n".format(
+            APP_ID, source.name
+        ),
+    )
+    log("installed the settings command (bin/pikit-settings)")
 
 
 

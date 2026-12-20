@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -198,9 +199,19 @@ internal fun SettingsPage.encode(): String = when (this) {
  * deeper handler. A Miuix dialog or sheet is its own window and takes the gesture
  * before the page behind it, which is the ordering the old shared handler had to
  * argue for at length.
+ *
+ * @param initialPage a page an in-app `pikit://settings/...` link opened the screen on,
+ *   or null for the ordinary drawer entry. [onInitialPageConsumed] clears the root's
+ *   one-shot request once this screen has taken it, so back from a leaf returns to the
+ *   tab root and the next ordinary open starts at the root again.
  */
 @Composable
-fun SettingsScreen(session: PiAgentSession, onBack: () -> Unit) {
+internal fun SettingsScreen(
+    session: PiAgentSession,
+    onBack: () -> Unit,
+    initialPage: SettingsPage? = null,
+    onInitialPageConsumed: () -> Unit = {},
+) {
     val settings by session.settingsStore.settings.collectAsStateWithLifecycle()
     val agent by session.agent.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -219,7 +230,7 @@ fun SettingsScreen(session: PiAgentSession, onBack: () -> Unit) {
     val storageSelfTest = remember { StorageSelfTest(context, session.env) }
 
     var page by rememberSaveable(stateSaver = SettingsPageSaver) {
-        mutableStateOf<SettingsPage>(SettingsPage.Root)
+        mutableStateOf<SettingsPage>(initialPage ?: SettingsPage.Root)
     }
 
     // Which way the *last* move went. Read by the transition on the frame the page
@@ -230,6 +241,15 @@ fun SettingsScreen(session: PiAgentSession, onBack: () -> Unit) {
     fun open(destination: SettingsPage) {
         forward = destination.depth > page.depth
         page = destination
+    }
+
+    // A link tapped while the settings page is already open replaces the page under
+    // it through the same forward/back rule as any tap; a cold start took its page in
+    // the `rememberSaveable` initialiser above and only has to acknowledge the request.
+    LaunchedEffect(initialPage) {
+        val wanted = initialPage ?: return@LaunchedEffect
+        if (wanted != page) open(wanted)
+        onInitialPageConsumed()
     }
 
     // Android's "all files access" is asked for from the workspace picker now, which is

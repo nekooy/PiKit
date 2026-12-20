@@ -102,11 +102,13 @@ NEVER_REWRITE: frozenset[str] = frozenset(
         "bin/dpkg",
         "bin/pi",
         "bin/pikit-relocate",
+        "bin/pikit-settings",
         "bin/pikit-storage-check",
         "etc/apt/apt.conf.d/99pikit-relocate",
         "libexec/pikit/relocate.js",
         "share/pikit/pikit-chat-prompt.ts",
         "share/pikit/pikit-permissions.ts",
+        "share/pikit/pikit-settings.sh",
         "share/pikit/storage-self-test.sh",
     }
 )

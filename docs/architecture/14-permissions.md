@@ -102,6 +102,21 @@ Three properties follow from the file's location, and each one is a decision:
   `sed` without `-i`, `find` without `-delete`/`-exec`, …) and refuses anything it does not
   recognise, redirects to anything but `/dev/null` included. A reviewer's commands are in
   that list; a builder's are not.
+- **`pikit-settings` is deliberately not on the read-only list.** The agent's settings
+  command (§3) is a `bash` command like any other: `workspace-write` and `full-access`
+  pass it because the classifier only refuses listed mutators, while `read-only` refuses
+  it as an unknown command. So a read-only agent reports that it cannot make the change
+  and gives the reader the page link instead, which is the tier's promise applied to
+  settings. The command's own closed allow-list (`SettingsCommand`) is what keeps it
+  from touching the permission tier, credentials, profiles or the chat prompt in the
+  tiers that do allow it; it is not a replacement for the tier check.
+- **The settings request file is not a tier bypass.** `pikit-settings set` writes
+  `<app files>/pikit-settings.request`, which is inside the app's private directory and
+  outside the workspace; the shell is this app's UID, so the file itself is writable
+  there, but in read-only mode the command is refused before it gets that far. A
+  request that a bash call in `workspace-write` does submit is still limited to the
+  `SettingsCommand` allow-list — it cannot name `permission_mode`, and it cannot change
+  a file outside the settings it lists (§3).
 
 What it deliberately does **not** do is read the filesystem: like the guard it replaced, it
 matches paths in a command's *text*, so a path built at runtime or hidden in base64 is not

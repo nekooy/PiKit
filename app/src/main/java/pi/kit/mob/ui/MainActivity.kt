@@ -29,6 +29,8 @@ import pi.kit.mob.env.AgentContext
 import pi.kit.mob.pi.PiAgentService
 import pi.kit.mob.pi.PiHost
 import pi.kit.mob.ui.kit.PiKitMiuixTheme
+import pi.kit.mob.ui.settings.SettingsLink
+import pi.kit.mob.ui.settings.encode
 
 class MainActivity : ComponentActivity() {
 
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
         val host = PiHost.of(applicationContext)
         openFromNotification(host, intent)
+        openFromSettingsLink(host, intent)
 
         setContent {
             // The theme is assembled from the preferences here rather than inside
@@ -155,6 +158,7 @@ class MainActivity : ComponentActivity() {
         // one the activity was launched with, so a later rotation does not reopen it.
         setIntent(intent)
         openFromNotification(PiHost.of(applicationContext), intent)
+        openFromSettingsLink(PiHost.of(applicationContext), intent)
     }
 
     override fun onStart() {
@@ -181,6 +185,24 @@ private fun openFromNotification(host: PiHost, intent: Intent?) {
     val path = intent?.getStringExtra(PiAgentService.EXTRA_SESSION_PATH) ?: return
     intent.removeExtra(PiAgentService.EXTRA_SESSION_PATH)
     host.requestOpen(path)
+}
+
+/**
+ * Hands an in-app `pikit://settings/...` link's page to the root, once, and clears
+ * the URI.
+ *
+ * The tap arrives as `ACTION_VIEW` — `singleTask` delivers a tap made while the app is
+ * already open through [onNewIntent], and a cold start through [onCreate] — and the
+ * URI is removed afterwards so a configuration change does not replay the jump. A link
+ * that is malformed or not ours is left alone; the manifest filter is the first gate,
+ * and [SettingsLink.parse] is the second.
+ */
+private fun openFromSettingsLink(host: PiHost, intent: Intent?) {
+    if (intent?.action != Intent.ACTION_VIEW) return
+    val data = intent.data ?: return
+    val page = SettingsLink.parse(data.toString()) ?: return
+    intent.data = null
+    host.requestSettings(page.encode())
 }
 
 /**

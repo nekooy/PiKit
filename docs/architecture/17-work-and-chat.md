@@ -157,6 +157,11 @@ package skill of the registered `pikit-web` package (declared through that packa
 loader keeps only its explicit `--skill` paths in the noSkills branch, and no chat
 launch passes one. Do not add one to make the manual reach chat.
 
+Those same flags are why a chat reply cannot change a setting itself: `pikit-settings`
+is a `bash` command and the skill that teaches it is hidden. A chat reply can still
+carry a `pikit://settings/...` Markdown link the user taps — the link is handled by the
+app's own activity (§9.1), not by a model tool.
+
 The flags are a single launch's, not a second settings file: the next work launch is
 ordinary again without undoing anything. `--system-prompt` is passed a file rather
 than text because the prompt is a document the reader may make long, and argv is

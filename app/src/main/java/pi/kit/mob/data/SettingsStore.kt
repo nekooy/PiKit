@@ -1,6 +1,7 @@
 package pi.kit.mob.data
 
 import android.content.Context
+import android.util.Log
 import pi.kit.mob.locales.Lang
 import pi.kit.mob.pi.imageLimitObject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
@@ -999,6 +1001,13 @@ class SettingsStore(context: Context) {
 
     val settings: StateFlow<PiSettings> = _settings.asStateFlow()
 
+    init {
+        // The command reads a derived snapshot of the allow-listed settings. The
+        // profile store's initial `applyActive` normally reaches `publish` before
+        // this, but a store with no profiles still has to produce a readable file.
+        writeSettingsSnapshot(_settings.value)
+    }
+
     fun read(): PiSettings = current.get().withProfile(profiles.activeProfile)
 
     /**
@@ -1262,7 +1271,23 @@ class SettingsStore(context: Context) {
             )
         }
         _settings.value = next
+        writeSettingsSnapshot(next)
         return next
+    }
+
+    /**
+     * Rewrites the derived `pikit-settings.values` snapshot the bundled
+     * `pikit-settings` command reads for `get` and `list`.
+     *
+     * A projection, not a source of truth: every publish goes through here, so a
+     * setting changed on a page and one changed by the agent are both visible to the
+     * next command. Failure is logged and never fails the actual settings write.
+     */
+    private fun writeSettingsSnapshot(settings: PiSettings) {
+        runCatching {
+            File(appContext.filesDir, SettingsCommand.SNAPSHOT_FILE)
+                .writeText(SettingsCommand.snapshot(settings))
+        }.onFailure { Log.w(TAG, "could not write the settings snapshot", it) }
     }
 
     companion object {
@@ -1312,6 +1337,8 @@ class SettingsStore(context: Context) {
             )
 
         private const val PREFS = "pikit_settings"
+
+        private const val TAG = "PiKitSettings"
 
         private const val KEY_PROVIDER = "provider"
         private const val KEY_MODEL = "model"
