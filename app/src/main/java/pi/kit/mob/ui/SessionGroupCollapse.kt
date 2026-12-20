@@ -25,10 +25,19 @@ import pi.kit.mob.pi.PiAgentSession
  * drawer close: the panel stays composed once warmed
  * ([ConversationDrawerState.reachable]). A caller that hoists it above `key(session)`
  * — beside the drawer's scroll position — also keeps the folds across a conversation
- * switch, and [Saver] lets that owner survive a saved-state restore too.
+ * switch.
+ *
+ * The root does that and feeds the object from
+ * [pi.kit.mob.data.SessionGroupCollapseStore]: the initial set is the one on disk, and
+ * [onChanged] writes every change back so a fold survives reopening the app and an
+ * update. [replaceAll] is the reverse direction for a restore, and deliberately does not
+ * call [onChanged]. [Saver] still lets any other owner survive a saved-state restore.
  */
 @Stable
-class SessionGroupCollapseState(initiallyCollapsed: Set<String> = emptySet()) {
+class SessionGroupCollapseState(
+    initiallyCollapsed: Set<String> = emptySet(),
+    private val onChanged: ((Set<String>) -> Unit)? = null,
+) {
 
     /**
      * The folded group keys, as an immutable snapshot.
@@ -46,36 +55,56 @@ class SessionGroupCollapseState(initiallyCollapsed: Set<String> = emptySet()) {
     /** Folds or unfolds [key]; returns whether the group is collapsed afterwards. */
     fun toggle(key: String): Boolean {
         val nowCollapsed = key !in collapsedKeys
-        collapsedKeys = if (nowCollapsed) collapsedKeys + key else collapsedKeys - key
+        publish(if (nowCollapsed) collapsedKeys + key else collapsedKeys - key)
         return nowCollapsed
     }
 
     /** Folds [key] shut; a no-op when it already is. */
     fun collapse(key: String) {
-        if (key !in collapsedKeys) collapsedKeys = collapsedKeys + key
+        if (key !in collapsedKeys) publish(collapsedKeys + key)
     }
 
     /** Opens [key]; a no-op when it already is. */
     fun expand(key: String) {
-        if (key in collapsedKeys) collapsedKeys = collapsedKeys - key
+        if (key in collapsedKeys) publish(collapsedKeys - key)
     }
 
     fun setCollapsed(key: String, collapsed: Boolean) {
         if (collapsed) collapse(key) else expand(key)
     }
 
-    /** Opens every group — a fresh drawer for a new lens. */
+    /** Opens every group — the stored set becomes explicitly empty. */
     fun expandAll() {
-        collapsedKeys = emptySet()
+        publish(emptySet())
+    }
+
+    /**
+     * Replaces the snapshot from the store without writing it back.
+     *
+     * The reload after a restore sets the whole set at once; calling [onChanged] here
+     * would write the restored value straight back into the preference file the restore
+     * had just applied, and a same-value mutation is not a user change.
+     */
+    fun replaceAll(keys: Set<String>) {
+        val next = keys.toSet()
+        if (next != collapsedKeys) collapsedKeys = next
+    }
+
+    private fun publish(next: Set<String>) {
+        if (next == collapsedKeys) return
+        collapsedKeys = next
+        onChanged?.invoke(next)
     }
 
     companion object {
         /**
          * Saves the folded keys for `rememberSaveable`.
          *
-         * `RootContent` can hold the hoisted state with
-         * `rememberSaveable(saver = SessionGroupCollapseState.Saver) { SessionGroupCollapseState() }`;
-         * the default in [SessionsScreen] needs no saver because its life is the
+         * A caller that holds the state in `rememberSaveable` can use
+         * `rememberSaveable(saver = SessionGroupCollapseState.Saver) { SessionGroupCollapseState() }`.
+         * `RootContent` does not: it reads the persisted `SessionGroupCollapseStore` as the
+         * source of truth so a fold survives a fresh launch, not only a saved-instance-state
+         * restore. The default in [SessionsScreen] needs no saver because its life is the
          * screen's own composition.
          */
         val Saver: Saver<SessionGroupCollapseState, Any> = listSaver(

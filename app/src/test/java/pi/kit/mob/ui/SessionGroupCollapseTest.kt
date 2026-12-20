@@ -184,6 +184,65 @@ class SessionGroupCollapseTest {
     }
 
     @Test
+    fun `every mutator reports the resulting set once`() {
+        val changes = mutableListOf<Set<String>>()
+        val state = SessionGroupCollapseState(onChanged = { changes += it })
+
+        state.collapse("pinned")
+        state.toggle("workspace:/a")
+        state.expand("pinned")
+        state.setCollapsed("chat:today", true)
+        state.expandAll()
+
+        assertEquals(
+            listOf(
+                setOf("pinned"),
+                setOf("pinned", "workspace:/a"),
+                setOf("workspace:/a"),
+                setOf("workspace:/a", "chat:today"),
+                emptySet(),
+            ),
+            changes,
+        )
+    }
+
+    @Test
+    fun `a no-op mutation does not report a change`() {
+        val changes = mutableListOf<Set<String>>()
+        val state = SessionGroupCollapseState(setOf("pinned"), onChanged = { changes += it })
+
+        state.collapse("pinned")
+        state.expand("workspace:/a")
+        state.setCollapsed("pinned", true)
+        assertTrue(changes.isEmpty())
+
+        state.expandAll()
+        state.expandAll()
+        assertEquals(listOf(emptySet<String>()), changes)
+    }
+
+    @Test
+    fun `replaceAll adopts a restored set without writing it back`() {
+        val changes = mutableListOf<Set<String>>()
+        val state = SessionGroupCollapseState(setOf("pinned"), onChanged = { changes += it })
+
+        state.replaceAll(setOf("workspace:/restored"))
+        state.replaceAll(setOf("workspace:/restored"))
+
+        assertEquals(setOf("workspace:/restored"), state.collapsedKeys)
+        assertTrue("a store reload is not a user change", changes.isEmpty())
+    }
+
+    @Test
+    fun `a state seeded from the store starts with those groups folded`() {
+        val state = SessionGroupCollapseState(setOf(PINNED_GROUP_COLLAPSE_KEY, "workspace:/app"))
+
+        assertTrue(state.isCollapsed(PINNED_GROUP_COLLAPSE_KEY))
+        assertTrue(state.isCollapsed("workspace:/app"))
+        assertFalse(state.isCollapsed("chat:chat-today"))
+    }
+
+    @Test
     fun `the saver round-trips the folded keys`() {
         val state = SessionGroupCollapseState(setOf(PINNED_GROUP_COLLAPSE_KEY, "workspace:/app"))
         val scope = SaverScope { true }

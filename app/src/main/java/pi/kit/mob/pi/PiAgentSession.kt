@@ -2821,6 +2821,10 @@ class PiAgentSession internal constructor(
         // the store read its list at startup, so without this the chat half would show the
         // personas the backup replaced until the app was relaunched.
         host.chatPresets.reload()
+        // The drawer's folds are a preference file too, and the state the screen reads
+        // is a StateFlow copy taken at construction; a restore replaces the file key by
+        // key, so without this the restored folds would not appear until the next launch.
+        host.sessionGroupCollapse.reload()
         // The web config travels with MODELS, and the store holds the
         // document it read at startup — the search page would otherwise keep
         // showing the old options while the file on disk was the restored one.

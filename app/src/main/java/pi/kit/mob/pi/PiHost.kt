@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import pi.kit.mob.data.AgentMode
 import pi.kit.mob.data.ChatPresetStore
 import pi.kit.mob.data.ProfileAddressing
+import pi.kit.mob.data.SessionGroupCollapseStore
 import pi.kit.mob.data.SessionModeStore
 import pi.kit.mob.data.SettingsStore
 import pi.kit.mob.data.catalogueRefreshEnvironment
@@ -98,6 +99,19 @@ class PiHost private constructor(context: Context) {
      * different modes at once. See [SessionModeStore].
      */
     internal val sessionModes: SessionModeStore by lazy { SessionModeStore(appContext) }
+
+    /**
+     * Which history groups the reader has folded shut in the drawer.
+     *
+     * App-wide, like a setting: the drawer belongs to the root rather than to one
+     * conversation, and the fold has to survive a switch of conversation and a fresh
+     * launch. It lives in its own preference file (see [SessionGroupCollapseStore])
+     * rather than in [SettingsStore], because nothing an agent launch reads comes from
+     * it and it is not a page's setting.
+     */
+    internal val sessionGroupCollapse: SessionGroupCollapseStore by lazy {
+        SessionGroupCollapseStore(appContext)
+    }
 
     /**
      * The chat-mode system-prompt presets and which conversation uses which.

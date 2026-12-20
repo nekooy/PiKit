@@ -83,6 +83,9 @@ class BackupArchiveTest {
                 "default" to "default",
                 "selections" to """{"${File(paths.sessionDir, "one.jsonl").path}":"default"}""",
             )
+            preferences.files[SessionGroupCollapseStore.PREFS] = mutableMapOf(
+                SessionGroupCollapseStore.KEY_COLLAPSED to setOf("pinned", "workspace:/home/app"),
+            )
             paths.configFile.writeText("""{"profiles":[{"id":"a","apiKey":"sk-live"}],"activeProfileId":"a"}""")
             File(paths.piConfigDir, "models.json").writeText("""{"providers":{"acme":{}}}""")
             File(paths.piConfigDir, "settings.json").writeText("""{"defaultTools":[]}""")
@@ -179,6 +182,11 @@ class BackupArchiveTest {
         assertTrue(
             "the chat personas are settings and must survive",
             restored[ChatPresetStore.PREFS]?.get("presets").toString().contains("Tutor"),
+        )
+        assertEquals(
+            "the drawer's folded history groups survive a restore too",
+            setOf("pinned", "workspace:/home/app"),
+            restored[SessionGroupCollapseStore.PREFS]?.get(SessionGroupCollapseStore.KEY_COLLAPSED),
         )
         assertEquals(
             "a second per-conversation record in the same file travels with it",
@@ -601,6 +609,7 @@ class BackupArchiveTest {
                 "pikit_power",
                 WorkspaceStore.PREFS,
                 ChatPresetStore.PREFS,
+                SessionGroupCollapseStore.PREFS,
                 "pikit_session_pins",
                 SessionModeStore.PREFS,
             ),

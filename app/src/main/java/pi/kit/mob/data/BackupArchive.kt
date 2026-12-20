@@ -1278,6 +1278,12 @@ internal class BackupArchive(
             // conversation whose selection did not come back opens in the default voice,
             // which is the same answer a deleted preset gets.
             PreferenceFile(ChatPresetStore.PREFS, BackupCategory.SETTINGS),
+            // Which history groups the drawer has folded shut: a preference about the
+            // list rather than a fact about one conversation, so it travels with the
+            // settings document. Its file carries an explicit empty set when every group
+            // is open, so an archive's "all open" overwrites the target's folds instead
+            // of leaving them in place under the key-by-key merge.
+            PreferenceFile(SessionGroupCollapseStore.PREFS, BackupCategory.SETTINGS),
             PreferenceFile("pikit_session_pins", BackupCategory.CONVERSATIONS),
             // The mode each conversation was started in travels with the transcripts:
             // without it every restored chat conversation would reopen as work.

@@ -1114,9 +1114,15 @@ elsewhere cannot move a reader's fold to a heading they did not touch. `Sessions
 takes the state as an optional last parameter with a remembered default; the default
 already outlives a drawer close because the panel stays composed once warmed
 (`ConversationDrawerState.reachable`). `RootContent` hoists one beside
-`historyListState` and above `key(session)` in `rememberSaveable` with
-`SessionGroupCollapseState.Saver`, so the folds also survive a conversation switch, a
-trip to another destination and a configuration change.
+`historyListState` and above `key(session)`, seeded from `SessionGroupCollapseStore`:
+the folded set lives in `pikit_session_group_collapse` as one `collapsed` string set,
+every toggle writes back through the state's change callback, and the store's flow is
+collected so a restore's `reload()` replaces the open drawer without a relaunch. The
+folds therefore survive a conversation switch, a trip to another destination, a
+configuration change, reopening the app and an app update — a fold is a preference
+about the list, not a fact about the process that drew it. `SessionGroupCollapseState.Saver`
+remains for a caller that wants saved-instance-state survival; the root reads the
+persisted store as its source of truth instead.
 
 **A fold is the list's own item motion.** Collapsing removes the group's rows from the
 `LazyColumn`; they leave on the popup exit spring (`0.95/0.2`) they already use when

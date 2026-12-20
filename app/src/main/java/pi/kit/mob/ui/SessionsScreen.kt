@@ -248,10 +248,10 @@ fun SessionsScreen(
      * Optional so the screen works from its caller unchanged: the default remembers a
      * state for this screen's own composition, which already survives a drawer close —
      * the panel stays composed once warmed ([ConversationDrawerState.reachable]). The
-     * root hoists `historyListState` above `key(session)` for the same reason, and can
-     * pass its own state here (remembered, or `rememberSaveable` with
-     * [SessionGroupCollapseState.Saver]) to keep the folds across a conversation switch
-     * and a trip to another destination.
+     * root hoists `historyListState` above `key(session)` for the same reason, and passes
+     * the state backed by [pi.kit.mob.data.SessionGroupCollapseStore] here to keep the
+     * folds across a conversation switch, a trip to another destination and a fresh
+     * launch.
      */
     groupCollapse: SessionGroupCollapseState = remember { SessionGroupCollapseState() },
 ) {
