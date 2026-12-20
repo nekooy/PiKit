@@ -39,7 +39,7 @@ REQUIRED_TOPIC_TERMS = {
     "backup-and-restore.md": ("five categories", "Include API keys", "never in an archive"),
     "customize.md": ("AGENTS.user.md", "pikit-doc", "Add your own pi skill"),
     "development.md": ("build-apks.py", "IMAGE_INPUTS", "Hard constraints"),
-    "sources.md": ("0.8.8", "1.10.0", "Where the facts came from"),
+    "sources.md": ("0.8.9", "1.10.0", "Where the facts came from"),
     "troubleshooting.md": ("Troubleshooting", "pikit-doc"),
 }
 
@@ -124,7 +124,7 @@ def main() -> int:
         f"description is present, <=1024 chars and routes ({len(description)} chars)",
     )
     check(top.get("license") == "GPL-3.0-or-later", "license is present")
-    check("0.8.8" in top.get("compatibility", "") and "1.10.0" in top.get("compatibility", ""),
+    check("0.8.9" in top.get("compatibility", "") and "1.10.0" in top.get("compatibility", ""),
           "compatibility names the app and pi versions")
     check(metadata.get("pikit-version") == gradle_version(), "metadata.pikit-version matches gradle.properties")
     pi_pin = json.loads((REPO_ROOT / "tools" / "image-versions.json").read_text(encoding="utf-8"))["pi"]

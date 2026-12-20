@@ -112,7 +112,7 @@ This is a worked example of an image change:
 - A change to any file under `tools/pikit-doc-skill/` is an `IMAGE_INPUTS`
   edit: `build-apks.py` rebuilds the image before the APK. Add a new reference
   and it must be linked from `SKILL.md` and listed in `IMAGE_INPUTS`; the
-  checker fails otherwise. Version in frontmatter/gradle is 0.8.8; a release
+  checker fails otherwise. Version in frontmatter/gradle is 0.8.9; a release
   bump updates it with `gradle.properties`.
 
 ## Hard constraints — a change must not break these

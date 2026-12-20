@@ -7,7 +7,7 @@ travels inside that build's runtime image.
 
 | Fact | Value | Where to read it live |
 |---|---|---|
-| PiKit application | **0.8.8**, versionCode 31 | `Settings → About PiKit → Application`; source `gradle.properties` (`pikit.versionName`, `pikit.versionCode`) |
+| PiKit application | **0.8.9**, versionCode 32 | `Settings → About PiKit → Application`; source `gradle.properties` (`pikit.versionName`, `pikit.versionCode`) |
 | Bundled pi | **1.10.0** | `Settings → About PiKit → Bundled pi`; `Settings → Maintenance & repair → Installed version`; `$PREFIX/lib/node_modules/@earendil-works/pi-coding-agent/package.json` |
 | Bootstrap tag | `bootstrap-2026.12.20-r1+apt.android-7` | `app/src/<flavor>/assets/runtime/<abi>/build-metadata.json`; source `tools/build-runtime-image.py` |
 | Repository (updates) | `nekooy/PiKit` | `gradle.properties` `pikit.repository`; About → Check for updates |
