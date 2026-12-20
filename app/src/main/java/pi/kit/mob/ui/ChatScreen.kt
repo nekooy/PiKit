@@ -1807,7 +1807,7 @@ private fun ChatPage(
     val invalidatedFrom = remember(cards, editingPromptKey) {
         firstInvalidatedCardIndex(cards, editingPromptKey)
     }
-    val awaitingFirstReply = state.awaitingFirstReply()
+    val awaitingFirstReply = remember(state.items, state.isStreaming) { state.awaitingFirstReply() }
 
     val messageItems = rememberUpdatedState(state.items)
 
@@ -2204,18 +2204,15 @@ private fun ChatPage(
                                             ),
                                         label = "waitingReplyVisibility",
                                     ) {
+                                        // No fillMaxWidth: the enter/exit scale is centred on this
+                                        // box, so a full-width box pulled the dot toward the middle
+                                        // of the screen instead of scaling the 10dp dot in place.
                                         Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                // The dot stands where the answer's own prose
-                                                // starts (the card's 16dp inset) so the eye reads
-                                                // it as the beginning of the reply, not a badge
-                                                // in the page gutter.
-                                                .padding(
-                                                    start = ANSWER_CARD_INSET,
-                                                    top = PROMPT_GAP,
-                                                    bottom = 4.dp,
-                                                ),
+                                            Modifier.padding(
+                                                start = ANSWER_CARD_INSET,
+                                                top = PROMPT_GAP,
+                                                bottom = 4.dp,
+                                            ),
                                         ) {
                                             WaitingReplyIndicator(label = text.chat.waitingReply)
                                         }
@@ -2445,10 +2442,8 @@ private fun ChatPage(
             val noticeShown = rememberLastPresent(notice)
             AnimatedVisibility(
                 visible = failureNow != null,
-                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
-                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
-                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.2f)) +
-                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)),
+                enter = disclosureEnter(),
+                exit = disclosureExit(),
                 label = "agentFailureNotice",
             ) {
                 failure?.let { reason ->
@@ -2477,10 +2472,8 @@ private fun ChatPage(
             }
             AnimatedVisibility(
                 visible = lastErrorNow != null,
-                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
-                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
-                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.2f)) +
-                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)),
+                enter = disclosureEnter(),
+                exit = disclosureExit(),
                 label = "lastErrorNotice",
             ) {
                 lastError?.let { error ->
@@ -2499,10 +2492,8 @@ private fun ChatPage(
 
             AnimatedVisibility(
                 visible = notice != null,
-                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.24f)) +
-                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)),
-                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.2f)) +
-                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)),
+                enter = disclosureEnter(),
+                exit = disclosureExit(),
                 label = "composerNotice",
             ) {
                 noticeShown?.let { message ->
@@ -3473,7 +3464,11 @@ internal fun transcriptRows(
 
         rows += TranscriptRow.Message(
             item,
-            showReasoning = !folded,
+            // A hidden row is composed only inside its fold's AnimatedVisibility; while
+            // that exit plays the row is still on screen. `!folded` alone cleared its
+            // reasoning control on the first frame and the height animation then
+            // shrank an empty column, so a hidden row keeps the control it came in with.
+            showReasoning = !folded || item.key in hidden,
             // A prompt always, a reply only when the turn has settled on it — not
             // while the turn is still streaming, when `finalReplyKey` names the
             // newest finished fragment rather than the answer. A message attributed
@@ -3829,7 +3824,11 @@ private fun TranscriptRow.isStepRow(): Boolean = when (this) {
  * spine on the turn's last token.
  */
 internal fun answerRowIndex(rows: List<TranscriptRow>): Int {
-    val lastWork = rows.indexOfLast { it.isStepRow() }
+    // `keepFolded` leaves a folded turn's hidden rows in the data for its exit
+    // animation. They are not "work shown beside the answer": counting them made a
+    // hidden tool row after the answer the last work row, pushed the answer into the
+    // step spine and returned -1 for a turn whose last row is a hidden tool.
+    val lastWork = rows.indexOfLast { it.isStepRow() && !it.isFoldedByTurn() }
     if (lastWork < 0) return -1
     val item = (rows[lastWork] as? TranscriptRow.Message)?.item
     return if (item is ChatItem.Assistant && item.text.isNotBlank()) lastWork else -1
@@ -5429,19 +5428,21 @@ private fun Composer(
                 cancel = text.common.cancel,
                 onCancel = onCancelEdit,
             )
+            // The exit must draw the chips that were removed, not the empty list the
+            // removal just wrote: `rememberLastPresent` holds the last non-empty set
+            // for the length of the shrink.
+            val shownAttachments = rememberLastPresent(attachments.takeIf { it.isNotEmpty() }).orEmpty()
             AnimatedVisibility(
                 visible = attachments.isNotEmpty(),
-                enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.28f)) +
-                    fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.24f)),
-                exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
-                    fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.18f)),
+                enter = disclosureEnter(),
+                exit = disclosureExit(),
                 label = "attachmentRow",
             ) {
                 // Every chip reports the frame it is drawn in and the bitmap it already
                 // holds, so the target a tap builds knows where *every* picked picture
                 // lives — the viewer swipes between them and has to land on the one on
                 // screen, not on the one it was opened from.
-                val tiles = remember(attachments) {
+                val tiles = remember(shownAttachments) {
                     mutableMapOf<String, PictureTileFrame>()
                 }
                 val view = LocalView.current
@@ -5450,7 +5451,7 @@ private fun Composer(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(attachments, key = { it.id }) { image ->
+                    items(shownAttachments, key = { it.id }) { image ->
                         AttachmentChip(
                             image = image,
                             openLabel = text.chat.imageOpen,
@@ -5461,7 +5462,7 @@ private fun Composer(
                                 // The pictures the viewer may swipe through: the picked
                                 // images, not the file attachments — a document is a path
                                 // this page sends, and has no picture behind it.
-                                val previewable = attachments.filter { it.workspacePath == null }
+                                val previewable = shownAttachments.filter { it.workspacePath == null }
                                 onOpenPictures(
                                     PictureTarget(
                                         pictures = previewable.map { pending ->

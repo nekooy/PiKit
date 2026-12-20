@@ -1122,8 +1122,12 @@ rows they lead — previously only rows had it, so a heading would jump to its n
 on the first frame while its rows glided after it. Unfolding inserts the rows with the
 same placement spring; because `animateItem`'s entry fade replays whenever a lazy row
 scrolls back into view (the reason entry is off for the list's rows), the fade is on
-only for the 300 ms after a group was opened and is `null` otherwise. The chevron's
-turn is the same `DisclosureChevron` spring the transcript's three disclosures use.
+only for the 300 ms after a group was opened and is `null` otherwise. The heading keeps
+its exit fade (`0.95/0.2`) for the case that really removes a group — its last row
+deleted, a search excluding it, a mode switch — while its entry stays `null`: a fold
+keeps the heading on screen. The window is keyed by a per-group token so reopening
+inside a previous window cannot be cut short by the old timer. The chevron's turn is
+the same `DisclosureChevron` spring the transcript's three disclosures use.
 
 **A folded group is still part of the history.** The heading keeps counting the rows it
 holds and a search still counts the rows under it; the fold does not reopen on a query.

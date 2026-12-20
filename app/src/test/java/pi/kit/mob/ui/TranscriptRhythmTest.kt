@@ -196,4 +196,15 @@ class TranscriptRhythmTest {
         // answer: the answer is still to come, so every row is work.
         assertEquals(-1, answerRowIndex(listOf(preamble, call)))
     }
+
+    @Test
+    fun `a folded hidden row after the answer does not become the answer`() {
+        val answer = TranscriptRow.Message(ChatItem.Assistant(key = "a2", text = "已经改好了。"))
+        val hiddenTool = TranscriptRow.Message(ChatItem.Tool(key = "t", name = "bash"), foldedByTurn = true)
+
+        // `keepFolded` leaves this row in the data for the fold's exit. Before the
+        // answer index ignored folded rows, this trailing tool was "last work" and
+        // answerRowIndex returned -1.
+        assertEquals(1, answerRowIndex(listOf(summary(), answer, hiddenTool)))
+    }
 }

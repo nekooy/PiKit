@@ -1067,9 +1067,11 @@ object ConversationReducer {
         transform: (ChatItem.Assistant) -> ChatItem.Assistant,
     ): ConversationState {
         if (key == null) return this
-        return copy(
-            items = items.map { if (it.key == key && it is ChatItem.Assistant) transform(it) else it },
-        )
+        val index = items.indexOfFirst { it.key == key && it is ChatItem.Assistant }
+        if (index < 0) return this
+        return copy(items = items.toMutableList().also { list ->
+            list[index] = transform(list[index] as ChatItem.Assistant)
+        })
     }
 
     private fun ConversationState.updateTool(
@@ -1077,9 +1079,11 @@ object ConversationReducer {
         transform: (ChatItem.Tool) -> ChatItem.Tool,
     ): ConversationState {
         if (toolCallId == null) return this
-        return copy(
-            items = items.map { if (it.key == toolCallId && it is ChatItem.Tool) transform(it) else it },
-        )
+        val index = items.indexOfFirst { it.key == toolCallId && it is ChatItem.Tool }
+        if (index < 0) return this
+        return copy(items = items.toMutableList().also { list ->
+            list[index] = transform(list[index] as ChatItem.Tool)
+        })
     }
 
     /**

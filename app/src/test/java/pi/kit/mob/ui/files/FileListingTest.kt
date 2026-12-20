@@ -101,6 +101,18 @@ class FileListingTest {
     }
 
     @Test
+    fun `filtering takes the already sorted list and never reorders it`() {
+        val root = temporary.newFolder("split")
+        listOf("beta", "alpha", "gamma").forEach { File(root, it).writeText("") }
+        val entries = readDirectory(root)
+
+        val sorted = sortedEntries(entries, FileSort.Name)
+        assertEquals(listOf("alpha", "beta", "gamma"), sorted.map { it.name })
+        assertEquals(listOf("beta"), filteredEntries(sorted, "et").map { it.name })
+        assertEquals(sorted, filteredEntries(sorted, "  "))
+    }
+
+    @Test
     fun `a folder carries its child count and a file carries its size`() {
         val root = temporary.newFolder("counts")
         val folder = File(root, "inside").apply { mkdir() }

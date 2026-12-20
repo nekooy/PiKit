@@ -38,12 +38,14 @@ patterns the change touches.
   bottom-sheet overscroll. It targets Compose Multiplatform 1.13.0-rc01; this project resolves
   the stable **Compose 1.13.1** line through BOM 2026.12.00, which is API-compatible
   with the candidate the library was compiled against.
-  **The newest release is 0.9.5-rc04** (2026-12-03), and the rules below about what a
+  **The newest release is 0.9.5-rc06** (2026-12-10), and the rules below about what a
   glass control draws are checked against *its* component pages: the shadow defaults are
   the same in rc01 (PiKit deliberately removes them, rule 6 below), and rc02 turned
   `GlassBottomSheet`'s `progressiveBlur` default from
   `true` to `false`, which is why `PiSheet` states `false` rather than relying on the
-  pinned release's default. The pin is not moved by this note: rc03 removed
+  pinned release's default. rc05 removed `MiuixIcons.Symbol.AddWithCircleBottom` and
+  `GlassBottomSheetDefaults.ProgressiveBlurRampDistance`, and rc06 removed
+  `rememberLayerBackdrop`'s `onDraw` parameter. The pin is not moved by this note: rc03 removed
   `miuix-icons` and `miuix-glass-icons` in favour of `miuix-icons-symbol`, whose
   `VariableSymbol` API would rewrite every icon call site, so the bump is its own
   change (docs/MAINTAINING.md, *Periodically*).
@@ -742,19 +744,28 @@ The turn's hidden rows
 are still composed only while their `AnimatedVisibility` is shown (`keepFolded = true`
 keeps them in the data and the box keeps them out of measure while closed), and the
 chevron turns on the same `springOf(damping = 1f, response = 0.24f)`.
+The chat page's three notice strips and its attachment row use the same
+`disclosureEnter()` / `disclosureExit()` pair — a height panel is one vocabulary, not
+four local spring pairs. A hidden turn row keeps its reasoning control while its exit
+plays (`showReasoning = !folded || item.key in hidden`), and `answerRowIndex` never
+counts a `foldedByTurn` row as the answer.
 
 **A streamed answer's growth is animated, not its words.** `MarkdownText`'s column
 uses `animateContentSize(GlassMotion.springOf(damping = 1f, response = 0.22f))` with
-`Alignment.TopStart`. The 80 ms parse cadence is unchanged; the animated size clips
-the growing bottom edge while the layout is already measured at its new height. Do
-not add a per-character typewriter — it reparses Markdown every frame — and do not
-put `animateItem` back on transcript rows (§7.3).
+`Alignment.TopStart` only while `streaming`. The 80 ms parse cadence is unchanged.
+Compose 1.13.1's size animation re-measures its child every frame of the spring and
+emits the animated size; the card's own clip cuts the growing bottom edge. A settled
+reply does not carry the modifier: it has no growing edge and would pay that cost for
+nothing. Do not add a per-character typewriter — it reparses Markdown every frame —
+and do not put `animateItem` back on transcript rows (§7.3).
 
 **The wait for a first token is one accent dot at the answer margin**, not a
 three-dot pill or a labelled badge. `WaitingReplyIndicator` is 10dp, breathes opacity
 and scale on one 900 ms reverse tween in `graphicsLayer`, and has only a
 `contentDescription` (`Strings.Chat.waitingReply`). `awaitingFirstReply()` decides
-it; it ends at the first thinking/text/tool row and never shows while idle.
+it; it ends at the first thinking/text/tool row and never shows while idle. Its
+enter/exit scale is on the 10dp dot's own box, not on a full-width row — scaling a
+full-width row about its centre carried the dot across the screen on its way in.
 
 **A scaled layer scales its clip.** A surface that is scaled into a frame — the morph
 menu's rows are the case — cannot be clipped with its own outline: the outline grows

@@ -131,13 +131,14 @@ import pi.kit.mob.ui.files.FileEntry
 import pi.kit.mob.ui.files.FilePreviewSheet
 import pi.kit.mob.ui.files.FileSort
 import pi.kit.mob.ui.files.IMAGE_SUFFIXES
-import pi.kit.mob.ui.files.arrange
 import pi.kit.mob.ui.files.crumbs
+import pi.kit.mob.ui.files.filteredEntries
 import pi.kit.mob.ui.files.pathDepth
 import pi.kit.mob.ui.files.fileKind
 import pi.kit.mob.ui.files.humanSize
 import pi.kit.mob.ui.files.openExternally
 import pi.kit.mob.ui.files.readDirectory
+import pi.kit.mob.ui.files.sortedEntries
 import pi.kit.mob.ui.files.stampFor
 import pi.kit.mob.ui.kit.LocalPiHaptics
 import pi.kit.mob.ui.kit.LocalPiNavigationInset
@@ -580,7 +581,8 @@ private fun Listing(
                 CircularProgressIndicator()
             }
         } else if (rows != null) {
-            val visible = remember(rows, sort, query) { arrange(rows, sort, query) }
+            val sorted = remember(rows, sort) { sortedEntries(rows, sort) }
+            val visible = remember(sorted, query) { filteredEntries(sorted, query) }
             when {
                 rows.isEmpty() -> FilesNote(title = text.files.empty, body = text.files.emptyBody)
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,10 +92,12 @@ fun PiModeSwitch(
 
     // Both labels share one width: the thumb is a single rectangle, and two segments
     // of different widths would put its centre off the label it belongs to.
-    val labelWidth = maxOf(
-        measurer.measure(text = text.settings.modeWork, style = style).size.width,
-        measurer.measure(text = text.settings.modeChat, style = style).size.width,
-    )
+    val labelWidth = remember(text.settings.modeWork, text.settings.modeChat, style, density) {
+        maxOf(
+            measurer.measure(text = text.settings.modeWork, style = style).size.width,
+            measurer.measure(text = text.settings.modeChat, style = style).size.width,
+        )
+    }
     val segmentWidthPx = labelWidth + with(density) { (MODE_LABEL_PADDING * 2).toPx() }
     val segmentWidth = with(density) { segmentWidthPx.toDp() }
     val maxOffset = segmentWidthPx
@@ -105,12 +108,22 @@ fun PiModeSwitch(
         // old 13dp/paragraph measurement is a few dp too narrow for that, which is how
         // 工作/聊天 became "..."/"..." on the first build. Measure the library's own
         // styles and paddings here, and the control is exactly as wide as its labels.
-        val glassLabelWidth = maxOf(
-            measurer.measure(text = text.settings.modeWork, style = MiuixTheme.textStyles.subtitle).size.width,
-            measurer.measure(text = text.settings.modeChat, style = MiuixTheme.textStyles.subtitle).size.width,
-            measurer.measure(text = text.settings.modeWork, style = MiuixTheme.textStyles.body2).size.width,
-            measurer.measure(text = text.settings.modeChat, style = MiuixTheme.textStyles.body2).size.width,
-        )
+        val glassSubtitleStyle = MiuixTheme.textStyles.subtitle
+        val glassBodyStyle = MiuixTheme.textStyles.body2
+        val glassLabelWidth = remember(
+            text.settings.modeWork,
+            text.settings.modeChat,
+            density,
+            glassSubtitleStyle,
+            glassBodyStyle,
+        ) {
+            maxOf(
+                measurer.measure(text = text.settings.modeWork, style = glassSubtitleStyle).size.width,
+                measurer.measure(text = text.settings.modeChat, style = glassSubtitleStyle).size.width,
+                measurer.measure(text = text.settings.modeWork, style = glassBodyStyle).size.width,
+                measurer.measure(text = text.settings.modeChat, style = glassBodyStyle).size.width,
+            )
+        }
         val glassSegmentWidthPx = glassLabelWidth +
             with(density) {
                 (GlassSegmentedTabRowDefaults.TabPaddingHorizontal * 2).toPx() +
@@ -167,6 +180,10 @@ fun PiModeSwitch(
 
     var thumbPx by remember { mutableFloatStateOf(targetOf(mode)) }
     var dragging by remember { mutableStateOf(false) }
+    // The ink flips at the halfway point. Reading the float here would recompose the
+    // whole switch on every drag frame; a derived boolean recomposes only when the
+    // threshold is crossed.
+    val workUnderThumb by remember(maxOffset) { derivedStateOf { thumbPx < maxOffset / 2f } }
 
     LaunchedEffect(mode, maxOffset, dragging) {
         if (dragging) return@LaunchedEffect
@@ -230,7 +247,7 @@ fun PiModeSwitch(
                 // The ink follows the thumb, not the committed mode: during a drag the thumb
                 // has left the chosen label, and drawing that label in `onPrimary` over the
                 // capsule's light fill made it invisible for the length of the drag.
-                underThumb = thumbPx < maxOffset / 2f,
+                underThumb = workUnderThumb,
                 width = segmentWidth,
                 style = style,
                 onClick = {
@@ -243,7 +260,7 @@ fun PiModeSwitch(
             ModeSegment(
                 label = text.settings.modeChat,
                 selected = mode == AgentMode.CHAT,
-                underThumb = thumbPx >= maxOffset / 2f,
+                underThumb = !workUnderThumb,
                 width = segmentWidth,
                 style = style,
                 onClick = {

@@ -302,19 +302,21 @@ fun MarkdownText(
                     .fillMaxWidth()
                     // A streamed reply keeps growing while the reader watches. The
                     // parse worker publishes a batch every 80ms, so without this the
-                    // card's bottom edge jumps a line or more in one frame; the text
-                    // below slides under the eye and the page re-measures as if it
-                    // blinked. `animateContentSize` runs the height on the library's
-                    // critically damped panel spring (0.22 s) and clips the growing
-                    // edge, turning each batch into continuous motion. It is applied
-                    // unconditionally: an initial measure has no previous size to
-                    // animate from, so a restored conversation opens at its final
-                    // layout without a first-frame stretch. Formula prefetch and a
-                    // markdown block finishing its syntax also change height; they
-                    // get the same easing instead of snapping.
-                    .animateContentSize(
-                        animationSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
-                        alignment = Alignment.TopStart,
+                    // card's bottom edge jumps a line or more in one frame.
+                    // `animateContentSize` runs the height on the library's critically
+                    // damped panel spring (0.22 s). It re-measures its child every frame
+                    // of the spring (Compose 1.13.1), so it is attached only while
+                    // `streaming`: a settled reply has no growing edge to follow and
+                    // should not pay that cost on a formula prefetch or a late block.
+                    .then(
+                        if (streaming) {
+                            Modifier.animateContentSize(
+                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
+                                alignment = Alignment.TopStart,
+                            )
+                        } else {
+                            Modifier
+                        },
                     ),
                 verticalArrangement = Arrangement.spacedBy(BLOCK_GAP),
             ) {

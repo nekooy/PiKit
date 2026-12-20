@@ -89,24 +89,19 @@ internal fun readDirectory(directory: File): List<FileEntry> {
 }
 
 /**
- * [entries], filtered by [query] and sorted by [sort].
+ * [entries] in [sort] order.
  *
  * **Folders come first whatever the order**, which is the one rule every file
  * manager shares and the one a comparator is most likely to lose: with folders mixed
  * into a size order, the directory you navigate through moves every time a file in
  * it grows, and the listing stops being a place and becomes a list of sizes.
  *
- * The filter is a case-insensitive substring of the name — not a glob and not a
- * search of file contents: it narrows the folder that is already on screen, and
- * anything cleverer would have to say which of those things it did.
+ * Kept separate from the filter because the two have different keys: a keystroke
+ * changes only `query`, and sorting the whole directory again on every character
+ * — comparator, lowercase and all — was the input hot path. `FilesScreen` remembers
+ * the sorted list on `(rows, sort)` and the filtered one on `(sorted, query)`.
  */
-internal fun arrange(entries: List<FileEntry>, sort: FileSort, query: String): List<FileEntry> {
-    val needle = query.trim()
-    val matching = if (needle.isEmpty()) {
-        entries
-    } else {
-        entries.filter { it.name.contains(needle, ignoreCase = true) }
-    }
+internal fun sortedEntries(entries: List<FileEntry>, sort: FileSort): List<FileEntry> {
     val order = when (sort) {
         FileSort.Name -> compareBy<FileEntry> { it.name.lowercase(Locale.ROOT) }
         FileSort.Modified -> compareByDescending<FileEntry> { it.modifiedAt }
@@ -115,8 +110,24 @@ internal fun arrange(entries: List<FileEntry>, sort: FileSort, query: String): L
         FileSort.Size -> compareByDescending<FileEntry> { it.size }
             .thenBy { it.name.lowercase(Locale.ROOT) }
     }
-    return matching.sortedWith(compareByDescending<FileEntry> { it.isDirectory }.then(order))
+    return entries.sortedWith(compareByDescending<FileEntry> { it.isDirectory }.then(order))
 }
+
+/**
+ * [sorted] narrowed to names containing [query], a case-insensitive substring.
+ *
+ * Not a glob and not a search of file contents: it narrows the folder that is
+ * already on screen, and anything cleverer would have to say which of those things
+ * it did. Order is preserved, so a new query does not re-sort.
+ */
+internal fun filteredEntries(sorted: List<FileEntry>, query: String): List<FileEntry> {
+    val needle = query.trim()
+    return if (needle.isEmpty()) sorted else sorted.filter { it.name.contains(needle, ignoreCase = true) }
+}
+
+/** [entries], filtered by [query] and sorted by [sort]. The pure path tests read. */
+internal fun arrange(entries: List<FileEntry>, sort: FileSort, query: String): List<FileEntry> =
+    filteredEntries(sortedEntries(entries, sort), query)
 
 /**
  * One segment of the location bar: the word shown, and the folder it goes to.
@@ -263,4 +274,3 @@ internal val FileEntry.isImage: Boolean
  */
 internal val IMAGE_SUFFIXES =
     setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif")
-

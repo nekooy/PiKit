@@ -438,7 +438,9 @@ fun SessionsScreen(
     }
     // What Select-all can tick: only the rows the list is actually drawing. A folded
     // group's rows are out of sight, so they are out of the set until it unfolds.
-    val selectablePaths = selectableSessionPaths(pinnedVisible, groups, mode, groupCollapse.collapsedKeys)
+    val selectablePaths = remember(pinnedVisible, groups, mode, groupCollapse.collapsedKeys) {
+        selectableSessionPaths(pinnedVisible, groups, mode, groupCollapse.collapsedKeys)
+    }
 
     fun exitSelection() {
         selecting = false
@@ -1153,15 +1155,21 @@ private fun ConversationList(
     // that would make the whole drawer flicker.
     var unfolding by remember { mutableStateOf(emptySet<String>()) }
     val unfoldingNow = unfolding
+    // One generation per group: reopening inside the previous 300 ms window must not
+    // have its fade cut short when the older job's delay expires.
+    val unfoldTokens = remember { mutableMapOf<String, Int>() }
     fun toggleGroup(key: String) {
         val nowCollapsed = collapse.toggle(key)
         if (nowCollapsed) {
+            unfoldTokens[key] = (unfoldTokens[key] ?: 0) + 1
             unfolding = unfolding - key
         } else {
+            val token = (unfoldTokens[key] ?: 0) + 1
+            unfoldTokens[key] = token
             unfolding = unfolding + key
             scope.launch {
                 delay(UNFOLD_FADE_MS)
-                unfolding = unfolding - key
+                if (unfoldTokens[key] == token) unfolding = unfolding - key
             }
         }
     }
@@ -1200,11 +1208,12 @@ private fun ConversationList(
                     // The heading carries the rows' placement spring too: without it a
                     // heading jumps to its new offset on the first frame while the
                     // rows it leads glide there after it, leaving a gap that closes
-                    // over the next 200 ms. It has no entry or exit fade (see below).
+                    // over the next 200 ms. Entry stays off (it is not an unfolding);
+                    // its exit is the list's own fade for a heading that goes away.
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,
                         placementSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
-                        fadeOutSpec = null,
+                        fadeOutSpec = GlassMotion.springOf(damping = 0.95f, response = 0.2f),
                     ),
                 )
             }
@@ -1245,7 +1254,7 @@ private fun ConversationList(
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,
                         placementSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
-                        fadeOutSpec = null,
+                        fadeOutSpec = GlassMotion.springOf(damping = 0.95f, response = 0.2f),
                     ),
                 )
             }

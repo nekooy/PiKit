@@ -125,6 +125,12 @@ class ChatFoldTest {
             .single { (it.item as? ChatItem.Assistant)?.text == "Answer." }
         assertFalse("the reply's reasoning folds in with the turn", reply.showReasoning)
 
+        val kept = transcriptRows(state, expanded = emptySet(), keepFolded = true)
+        val hiddenThinking = kept.filterIsInstance<TranscriptRow.Message>().single {
+            it.foldedByTurn && (it.item as? ChatItem.Assistant)?.thinking?.isNotBlank() == true
+        }
+        assertTrue("a hidden row keeps its reasoning while the fold exit plays", hiddenThinking.showReasoning)
+
         val opened = transcriptRows(state, expanded = setOf(0))
         val openedReply = opened.filterIsInstance<TranscriptRow.Message>()
             .single { (it.item as? ChatItem.Assistant)?.text == "Answer." }
