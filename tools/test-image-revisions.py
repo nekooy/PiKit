@@ -93,6 +93,10 @@ def main() -> int:
         builder.PI_VERSION == builder.IMAGE_VERSIONS["pi"],
         "the builder reads the pi pin from tools/image-versions.json",
     )
+    check(
+        "DOC_SKILL_VERSION" in inspect.getsource(builder.compute_content_revision),
+        "the content stamp names the bundled documentation skill's version",
+    )
 
     # The seed stamp's source list is what makes an edit to the seed's assembly
     # reach a device at all; a name removed from it is an edit that ships

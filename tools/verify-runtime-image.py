@@ -538,6 +538,88 @@ def read_any(image, archives, path: str) -> bytes | None:
     return None
 
 
+def check_doc_skill(content: zipfile.ZipFile) -> list[tuple[bool, str]]:
+    """
+    The bundled pikit-doc skill, as an app update will actually find it.
+
+    It is a package skill of the already-registered `pikit-web` package: the
+    manifest must declare the skills directory beside its extension, and the
+    skill's SKILL.md must be there with a parseable frontmatter head and all
+    its references. A skill whose references did not ship is a file the model
+    is told to read and cannot; nothing else in the image notices.
+    """
+    results: list[tuple[bool, str]] = []
+    package = f"{BUILDER.WEB_EXTENSION_RELATIVE}/package.json"
+    skill_root = BUILDER.DOC_SKILL_RELATIVE
+    try:
+        import json as _json
+
+        package_data = _json.loads(content.read(package).decode("utf-8"))
+        pi = package_data.get("pi") or {}
+        declared = pi.get("skills") == [f"./{BUILDER.DOC_SKILL_SKILLS_DIR}"]
+        results.append(
+            (
+                declared,
+                "the pikit-web package's pi.skills declares "
+                f"./{BUILDER.DOC_SKILL_SKILLS_DIR}",
+            )
+        )
+    except Exception as error:  # noqa: BLE001
+        results.append((False, f"the pikit-web package manifest cannot be read: {error}"))
+
+    try:
+        text = content.read(f"{skill_root}/SKILL.md").decode("utf-8")
+    except KeyError:
+        return results + [(False, f"the bundled documentation skill is missing: {skill_root}/SKILL.md")]
+
+    front_ok = text.startswith("---\n") and "\n---\n" in text[4:]
+    name_ok = False
+    description_ok = False
+    if front_ok:
+        head = text.split("---\n", 2)[1]
+        for line in head.splitlines():
+            if line.startswith("name:"):
+                name_ok = line.split(":", 1)[1].strip().strip("\"'") == BUILDER.DOC_SKILL_NAME
+            if line.startswith("description:"):
+                description = line.split(":", 1)[1].strip().strip("\"'")
+                description_ok = bool(description) and len(description) <= 1024
+    results.append(
+        (
+            front_ok and name_ok and description_ok,
+            f"the bundled documentation skill has a SKILL.md with valid frontmatter "
+            f"(name {BUILDER.DOC_SKILL_NAME!r}, description in range)",
+        )
+    )
+
+    import re as _re
+
+    linked = {
+        target.split("#", 1)[0]
+        for target in _re.findall(r"\]\(([^)]+)\)", text)
+        if not target.startswith(("http://", "https://"))
+    }
+    ref_prefix = f"{skill_root}/references/"
+    shipped = sorted(
+        posixpath.basename(name)[:-3]
+        for name in content.namelist()
+        if name.startswith(ref_prefix) and name.endswith(".md")
+    )
+    missing = sorted(
+        name
+        for name in linked
+        if name.startswith("references/") and f"{skill_root}/{name}" not in content.namelist()
+    )
+    unlinked = sorted(name for name in shipped if f"references/{name}.md" not in linked)
+    results.append(
+        (
+            len(shipped) > 0 and not missing and not unlinked,
+            f"the bundled documentation skill links all {len(shipped)} reference file(s)"
+            + ("" if not missing and not unlinked else f" — missing {missing}, unlinked {unlinked}"),
+        )
+    )
+    return results
+
+
 def check_dpkg_ledger(image, archives) -> list[tuple[bool, str]]:
     """
     Every package the image unpacks by hand must be registered with dpkg.
@@ -817,6 +899,8 @@ def check_abi(abi: str, flavor: str) -> bool:
         "the pikit-web package's pi.extensions names "
         f"./{BUILDER.WEB_EXTENSION_ENTRY}",
     )
+    for doc_ok, doc_message in check_doc_skill(content):
+        report(doc_ok, doc_message)
 
     # What the reader has no other copy of (§3): the structure first, then *everything*
     # the vendored pi tree holds and the rule keeps — documents, `examples/`, pi's

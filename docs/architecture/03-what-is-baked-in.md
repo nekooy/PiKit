@@ -19,7 +19,7 @@ The image is assembled by `tools/build-runtime-image.py` from five sources:
    same prefix;
 3. a host-side `npm ci` of the pi agent;
 4. PiKit's own web extension — one TypeScript file, staged as a tiny local package
-   (below);
+   (below) — and its bundled documentation skill;
 5. generated wrappers.
 
 Two details in that script are load-bearing:
@@ -88,6 +88,47 @@ what the page draws, `PROVIDERS` in the TypeScript decides what the tool calls.
 A provider is a search adapter, a fetch adapter, or both, and the page's fields
 come from the same table, so a service the extension supports cannot be missing
 from the settings page.
+
+## The bundled documentation skill
+
+`pikit-doc` is PiKit's own manual for the in-app agent: `SKILL.md` and its
+`references/` under `tools/pikit-doc-skill/` cover the app's use, settings,
+permission tiers, terminal, models and workspaces, chat mode, backup,
+customisation and the source-change guide. It is content-layer data, not a
+download. The build copies the tree to
+`lib/node_modules/pikit-extensions/node_modules/pikit-web/skills/pikit-doc/`
+and adds `"skills": ["./skills"]` to that package's `pi` manifest beside its
+existing `extensions` entry.
+
+**Why a package skill rather than a copy in `$HOME/.pi/agent/skills`.** The
+`pikit-web` package is already registered by absolute path in
+`$HOME/.pi/agent/settings.json`'s `packages` (`settingsWithPiDefaults`), so pi's
+package loader discovers the `pi.skills` entry with no new installer step and
+no user file. The skill lies inside the existing content root
+`lib/node_modules/pikit-extensions`: a content update replaces that whole root
+wholesale from `content.zip`, so a reference a new version dropped cannot
+survive inside an old directory, and the content revision hashes the archive
+bytes so editing the skill moves the stamp. A copy in `$HOME` would instead be
+carried by the `$HOME/.pi/agent` tree in every backup, and restoring an old
+archive could put an old manual back over the build's copy; keeping it in the
+content layer avoids that without adding a derived-name exemption.
+
+**Chat mode never loads it.** A work launch (and a `pi` typed in the terminal)
+sees `skill:pikit-doc` in pi's `get_commands`; a chat launch passes `--no-skills`
+and pi 1.8.0's resource loader keeps only its explicit `--skill` paths in that
+branch, so the package skill is gone with every other discovered skill
+(§17). No code passes `--skill` for chat, and the title generator also passes
+`--no-skills`. The `--no-skills` flags in `PiProcessLauncher.buildCommand` and
+`buildTitleCommand` must stay.
+
+Three checks guard it: `tools/test-pikit-doc.py` reads the source tree for
+frontmatter, link completeness and coverage and asserts its files are in
+`IMAGE_INPUTS` and its checks are registered; `tools/test-pikit-doc.mjs` drives
+the vendored pi over RPC and reads `get_commands` with and without
+`--no-skills`; `tools/verify-runtime-image.py` reads `content.zip` for the
+package's `pi.skills` entry and every linked reference. The file list is in
+`IMAGE_INPUTS` beside the other build inputs; the build metadata names
+`doc_skill` beside `web_extension`.
 
 ## The extension's licence
 

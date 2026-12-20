@@ -123,7 +123,7 @@ agent is started with:
 | --- | --- |
 | `--no-tools` | every built-in, extension, custom and MCP tool |
 | `--no-extensions` | discovered, configured and built-in extensions (including the bundled web package) |
-| `--no-skills` | discovered and configured skills |
+| `--no-skills` | discovered and configured skills — including the bundled `pikit-doc` package skill |
 | `--no-prompt-templates` | discovered and configured templates |
 | `--no-context-files` | `AGENTS.md` and `CLAUDE.md` discovery |
 | `--no-mcp` | the built-in MCP support, restated because it is itself an extension |
@@ -134,6 +134,12 @@ share/pikit/pikit-chat-prompt.ts`. pi honours an explicit `--extension` even bes
 `--no-extensions` (`loadCurrentExtensionSet` uses the CLI paths when discovery is
 off), and that file is what makes the prompt exact; see the section below. It is the
 one door chat mode keeps open because the alternative is a prompt pi has decorated.
+
+`--no-skills` is also what keeps the bundled `pikit-doc` skill out of chat. It is a
+package skill of the registered `pikit-web` package (declared through that package's
+`pi.skills`; §3), discovered by work mode and a terminal `pi`; pi 1.8.0's resource
+loader keeps only its explicit `--skill` paths in the noSkills branch, and no chat
+launch passes one. Do not add one to make the manual reach chat.
 
 The flags are a single launch's, not a second settings file: the next work launch is
 ordinary again without undoing anything. `--system-prompt` is passed a file rather

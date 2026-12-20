@@ -201,6 +201,22 @@ WEB_EXTENSION_RELATIVE = "/".join((*WEB_EXTENSION_ROOT, "node_modules", WEB_EXTE
 WEB_EXTENSION_SOURCE = "tools/pikit-web.ts"
 WEB_EXTENSION_METADATA = "share/pikit/web.json"
 
+#: PiKit's bundled documentation skill, `pikit-doc`.
+#:
+#: It is a **package skill** of the bundled `pikit-web` package, declared through
+#: that package's `pi.skills` manifest entry. Pi's package loader already reads the
+#: package because `settingsWithPiDefaults` registers its absolute path in
+#: `$HOME/.pi/agent/settings.json`, so no `$HOME` copy and no installer step are
+#: needed: the whole path is inside the existing content root
+#: `lib/node_modules/pikit-extensions`, which a content update replaces wholesale.
+#: `--no-skills` (chat mode, title generation) disables discovered package skills
+#: — only an explicit `--skill` path survives it, and neither launch passes one.
+DOC_SKILL_NAME = "pikit-doc"
+DOC_SKILL_VERSION = "1.0.0"
+DOC_SKILL_SOURCE_ROOT = Path(__file__).resolve().parent / "pikit-doc-skill"
+DOC_SKILL_SKILLS_DIR = "skills"
+DOC_SKILL_RELATIVE = f"{WEB_EXTENSION_RELATIVE}/{DOC_SKILL_SKILLS_DIR}/{DOC_SKILL_NAME}"
+
 #: The dependency floors that survive in the pi tree. A floor is not a rebuild
 #: fixing an advisory by accident: it keeps a cached tree from resolving below the
 #: line the advisory names, until pi itself moves. The extension no longer brings an
@@ -1071,14 +1087,20 @@ WEB_EXTENSION_ENTRY = "index.ts"
 
 def install_web_extension(overlay_root: Path) -> None:
     """
-    Stages PiKit's own web extension as a tiny local package.
+    Stages PiKit's own web extension and its documentation skill as one local package.
 
     The image cannot `pi install` anything at runtime, and the extension has no
-    dependencies to resolve, so the package is three files created here: the
-    source copied from `tools/pikit-web.ts`, a manifest naming it as pi's
-    extension, and the metadata file the app reads for the entry point. This
-    replaces `vendor_web_access`, which downloaded ~30 MiB of npm tree and trimmed
-    it; the whole extension is now one file measured in kilobytes.
+    dependencies to resolve, so the package is made here: the source copied from
+    `tools/pikit-web.ts`, a manifest naming it as pi's extension and its
+    documentation skill, the `pikit-doc` tree, and the metadata file the app reads
+    for the entry point. This replaces `vendor_web_access`, which downloaded
+    ~30 MiB of npm tree and trimmed it; the whole extension is now one file
+    measured in kilobytes.
+
+    The same package also carries `pikit-doc` under `skills/pikit-doc/` and names
+    it in `pi.skills`: the package is already a registered local package, and a
+    package resource is what makes the skill discoverable in work mode (and by a
+    terminal `pi`) without another registration. See [DOC_SKILL_NAME].
     """
     source = REPO_ROOT / WEB_EXTENSION_SOURCE
     if not source.is_file():
@@ -1090,6 +1112,10 @@ def install_web_extension(overlay_root: Path) -> None:
         shutil.rmtree(destination)
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, destination / WEB_EXTENSION_ENTRY)
+    skill_source = DOC_SKILL_SOURCE_ROOT
+    if not (skill_source / "SKILL.md").is_file():
+        raise SystemExit(f"missing {skill_source / 'SKILL.md'}; it is part of the build")
+    shutil.copytree(skill_source, destination / DOC_SKILL_SKILLS_DIR / DOC_SKILL_NAME)
     (destination / "package.json").write_text(
         json.dumps(
             {
@@ -1097,7 +1123,10 @@ def install_web_extension(overlay_root: Path) -> None:
                 "version": WEB_EXTENSION_VERSION,
                 "private": True,
                 "type": "module",
-                "pi": {"extensions": [f"./{WEB_EXTENSION_ENTRY}"]},
+                "pi": {
+                    "extensions": [f"./{WEB_EXTENSION_ENTRY}"],
+                    "skills": [f"./{DOC_SKILL_SKILLS_DIR}"],
+                },
             },
             indent=2,
         )
@@ -1122,7 +1151,10 @@ def install_web_extension(overlay_root: Path) -> None:
         + "\n",
         encoding="utf-8",
     )
-    log(f"installed the web extension at {WEB_EXTENSION_RELATIVE}")
+    log(
+        f"installed the web extension at {WEB_EXTENSION_RELATIVE} "
+        f"and the bundled doc skill at {DOC_SKILL_RELATIVE}"
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -1326,6 +1358,7 @@ def build_for(arch: str, flavor: str, pi_version: str | None, keep_staging: bool
         "packages": {p.name: p.version for p in resolved},
         "pi_version": pi_version,
         "web_extension": {"name": WEB_EXTENSION_PACKAGE, "version": WEB_EXTENSION_VERSION},
+        "doc_skill": {"name": DOC_SKILL_NAME, "version": DOC_SKILL_VERSION},
         "revision": seed_revision,
         "content_revision": content_revision,
         "content_paths": list(CONTENT_PATHS),
@@ -1788,6 +1821,7 @@ def compute_content_revision(arch: str, assets_dir: Path, pi_version: str) -> st
     # something new, which is the accident this pin removes.
     digest.update(pi_version.encode())
     digest.update(WEB_EXTENSION_VERSION.encode())
+    digest.update(DOC_SKILL_VERSION.encode())
     path = assets_dir / CONTENT_ARCHIVE
     if path.is_file():
         digest.update(CONTENT_ARCHIVE.encode())

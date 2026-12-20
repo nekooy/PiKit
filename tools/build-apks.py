@@ -140,6 +140,22 @@ IMAGE_INPUTS = (
     "tools/pikit-chat-prompt.ts",
     "tools/pikit-web.ts",
     "tools/storage-self-test.sh",
+    # The bundled pikit-doc skill's source tree. Every file is copied into the
+    # pikit-web package by build-runtime-image.py, so every file is an input: a
+    # reference added without a line here would ship only after an unrelated edit
+    # forced a rebuild. `tools/test-pikit-doc.py` fails when the list is short.
+    "tools/pikit-doc-skill/SKILL.md",
+    "tools/pikit-doc-skill/references/backup-and-restore.md",
+    "tools/pikit-doc-skill/references/chat-mode.md",
+    "tools/pikit-doc-skill/references/customize.md",
+    "tools/pikit-doc-skill/references/development.md",
+    "tools/pikit-doc-skill/references/getting-started.md",
+    "tools/pikit-doc-skill/references/models-and-workspaces.md",
+    "tools/pikit-doc-skill/references/permissions-and-storage.md",
+    "tools/pikit-doc-skill/references/settings.md",
+    "tools/pikit-doc-skill/references/sources.md",
+    "tools/pikit-doc-skill/references/terminal.md",
+    "tools/pikit-doc-skill/references/troubleshooting.md",
 )
 
 #: The module whose `ndkVersion` the PTY shim is built with, and so the NDK to look for.
@@ -670,6 +686,12 @@ def run_tests(flavors: tuple[str, ...] = tuple(ABI_DIRS)) -> bool:
             "the chat context",
             lambda: node_tool("test-chat-context.mjs", flags=("--experimental-strip-types",)),
         ),
+        # The bundled pikit-doc skill: frontmatter, link completeness and its
+        # image list entries are static, and the vendored pi is driven over RPC
+        # to prove a package `pi.skills` entry really is discovered as
+        # `skill:pikit-doc` and that `--no-skills` really hides it.
+        ("the bundled documentation skill", lambda: python_tool("test-pikit-doc.py")),
+        ("the documentation skill discovery", lambda: node_tool("test-pikit-doc.mjs")),
         # The web extension's pure half: the config document the app writes, the
         # HTML cleaner that must drop active content, and the provider parsers whose
         # response shapes all differ. It loads the file through pi's own jiti, so a
