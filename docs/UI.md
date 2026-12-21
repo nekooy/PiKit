@@ -759,14 +759,22 @@ tool call's output — all call `disclosureEnter()` / `disclosureExit()` in
 `barCollapse` / `fadeOut` on exit. Do not add a vertical slide inside the growing
 clip — it showed the tail of the last line first — and do not put opacity back on the
 height spring: the block became a half-transparent rectangle for the whole travel.
+Both ends of the pair name their anchor: `disclosureEnter()` passes
+`expandFrom = Alignment.Top` and `disclosureExit()` `shrinkTowards = Alignment.Top`.
+Compose 1.13.1's default for both is `Alignment.Bottom` — the `$default` branch in
+its bytecode reads `Alignment.Companion.getBottom()` — so a call that names only the
+animation spec grows the clip upward from the block's bottom edge: the block reads
+as rising from underneath instead of opening below the control that was tapped.
+`tools/check-ui.py` fails a vertical transition that does not name its top anchor.
 The turn's hidden rows
 are still composed only while their `AnimatedVisibility` is shown (`keepFolded = true`
 keeps them in the data and the box keeps them out of measure while closed), and the
 chevron turns on the same `springOf(damping = 1f, response = 0.24f)`.
-The chat page's three notice strips and its attachment row use the same
-`disclosureEnter()` / `disclosureExit()` pair — a height panel is one vocabulary, not
-four local spring pairs. A hidden turn row keeps its reasoning control while its exit
-plays (`showReasoning = !folded || item.key in hidden`), and `answerRowIndex` never
+The chat page's three notice strips, its attachment row and its editing strip use
+the same `disclosureEnter()` / `disclosureExit()` pair — a height panel is one
+vocabulary, not four local spring pairs. The terminal keyboard panel names the same
+two anchors. A hidden turn row keeps its reasoning control while its exit plays
+(`showReasoning = !folded || item.key in hidden`), and `answerRowIndex` never
 counts a `foldedByTurn` row as the answer.
 
 **A streamed answer's growth is animated, not its words.** `MarkdownText`'s column
@@ -816,7 +824,8 @@ can see are checked by `tools/build-apks.py`'s `checks` list:
   glass overlay pair (`GlassDialog`/`GlassBottomSheet`) and `glassPanel` are called
   only by the kit (`PiOverlays`/`PiKitTheme`) — a screen reaches them through
   `PiConfirm`/`PiSheet`/`PiGlass`, never directly — and every
-  `useLabelAsPlaceholder = true` field carries `piFieldHeightForPlaceholder()`.
+  `useLabelAsPlaceholder = true` field carries `piFieldHeightForPlaceholder()`, and
+  every vertical visibility transition names its `Alignment.Top` anchor.
 
 A new rule that a regex can hold lands in `check-ui.py` and in that list in the same
 change; a rule that needs judgement stays here and in the chapter that owns it.

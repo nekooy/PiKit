@@ -62,6 +62,14 @@ review until a screen is a second material or a fourth palette:
      settled panel). Without the gate a full `Regular` halo appeared on the
      button-sized first frame and outlived the collapse.
 
+  7. **A vertical visibility transition is top-anchored.** Compose 1.13.1's
+     `expandVertically` and `shrinkVertically` both default their clip anchor to
+     `Alignment.Bottom`. A call that names only the animation spec grows the clip
+     upward from the block's bottom edge, so the block reads as rising from
+     underneath instead of opening below the control that was tapped. Every call
+     in the app passes `expandFrom = Alignment.Top` (enter) or
+     `shrinkTowards = Alignment.Top` (exit).
+
 A custom-content dialog may still compose `WindowDialog`/`WindowBottomSheet` itself
 (the kit's confirm shape does not fit a field or a crop frame); that is judgement,
 and `docs/UI.md`'s dialog section is where the glass-or-window rule for it is written.
@@ -143,6 +151,14 @@ GLASS_BUTTON = re.compile(
 GLASS_BUTTON_SHADOW = re.compile(r"\bshadow\s*=\s*(?!null\b)\S")
 GLASS_BAR_SHADOW = re.compile(r"\bbuttonShadow\s*=\s*null\b")
 GLASS_PANEL_SHADOW = re.compile(r"\bshadow\s*=\s*null\b")
+
+#: The vertical expand/shrink pair, whose library defaults anchor the clip at the
+#: bottom edge — the reverse of a disclosure opening below its control.
+VERTICAL_TRANSITION = re.compile(r"\b(expandVertically|shrinkVertically)\s*\(")
+VERTICAL_ANCHOR = {
+    "expandVertically": re.compile(r"\bexpandFrom\s*=\s*Alignment\.Top\b"),
+    "shrinkVertically": re.compile(r"\bshrinkTowards\s*=\s*Alignment\.Top\b"),
+}
 
 
 def kotlin_sources() -> list[Path]:
@@ -292,6 +308,24 @@ def check_glass_shadow() -> int:
     return failures
 
 
+def check_vertical_anchors() -> int:
+    """Every vertical visibility transition names its top anchor."""
+    failures = 0
+    for path in kotlin_sources():
+        body = without_comments(path.read_text(encoding="utf-8"))
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        for match in VERTICAL_TRANSITION.finditer(body):
+            name = match.group(1)
+            if not VERTICAL_ANCHOR[name].search(call_arguments(body, match.end() - 1)):
+                failures += 1
+                line = body.count("\n", 0, match.start()) + 1
+                print(
+                    f"  FAIL  {rel}:{line} {name} without its Alignment.Top anchor: "
+                    f"{match.group(0).strip()!r}",
+                )
+    return failures
+
+
 def main() -> int:
     if not UI.is_dir():
         print(f"{UI.relative_to(REPO_ROOT).as_posix()} is missing")
@@ -311,11 +345,12 @@ def main() -> int:
     failures += scan("a pre-OS4 popup panel composed", OLD_POPUP, set())
     failures += check_placeholder_height()
     failures += check_glass_shadow()
+    failures += check_vertical_anchors()
     if failures == 0:
         print(
             "  the colour families are closed, the bar is PiPage's, the glass pair is the "
             "kit's, every menu is the kit's glass popup, every placeholder field is floored, "
-            "no glass control carries a shadow",
+            "no glass control carries a shadow, every vertical transition is top-anchored",
         )
     return 1 if failures else 0
 

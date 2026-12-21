@@ -18,12 +18,10 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.activity.compose.BackHandler
@@ -2962,10 +2960,8 @@ private fun EditingStrip(
     val shape = remember { GlassShape(PiCorner.radius) }
     AnimatedVisibility(
         visible = visible,
-        enter = expandVertically(animationSpec = GlassMotion.barExpand()) +
-            fadeIn(animationSpec = GlassMotion.fadeIn()),
-        exit = shrinkVertically(animationSpec = GlassMotion.barCollapse()) +
-            fadeOut(animationSpec = GlassMotion.fadeOut()),
+        enter = disclosureEnter(),
+        exit = disclosureExit(),
         label = "editingStrip",
     ) {
         Box(

@@ -906,9 +906,15 @@ private fun ExtraKeysRow(
         // debounce absorbs the per-frame layouts, so the PTY is still resized once.
         AnimatedVisibility(
             visible = keyboardPanel,
-            enter = expandVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
+            enter = expandVertically(
+                GlassMotion.springOf(damping = 1f, response = 0.22f),
+                expandFrom = Alignment.Top,
+            ) +
                 fadeIn(animationSpec = GlassMotion.fadeIn()),
-            exit = shrinkVertically(GlassMotion.springOf(damping = 1f, response = 0.22f)) +
+            exit = shrinkVertically(
+                GlassMotion.springOf(damping = 1f, response = 0.22f),
+                shrinkTowards = Alignment.Top,
+            ) +
                 fadeOut(animationSpec = GlassMotion.fadeOut()),
             label = "pcKeyboard",
         ) {

@@ -889,14 +889,27 @@ private val CHEVRON_SIZE = 16.dp
  * not run on two unrelated clocks, which is what the previous same-spring fade got
  * wrong in the other direction — opacity was still catching up long after the block
  * had settled.
+ *
+ * Both directions name their anchor as `Alignment.Top`. Compose 1.13.1's
+ * `expandVertically` and `shrinkVertically` both default to `Alignment.Bottom`
+ * (read from the library bytecode): a call that names only the animation spec grows
+ * the clip upward from the block's bottom edge, so the block appears to rise from
+ * underneath instead of opening below the control that was tapped. The anchor is
+ * part of this vocabulary, not a call-site choice.
  */
 internal fun disclosureEnter(): EnterTransition =
-    expandVertically(animationSpec = GlassMotion.barExpand()) +
+    expandVertically(
+        animationSpec = GlassMotion.barExpand(),
+        expandFrom = Alignment.Top,
+    ) +
         fadeIn(animationSpec = GlassMotion.fadeIn())
 
 /** The faster collapse, with its ink gone before the height finishes returning. */
 internal fun disclosureExit(): ExitTransition =
-    shrinkVertically(animationSpec = GlassMotion.barCollapse()) +
+    shrinkVertically(
+        animationSpec = GlassMotion.barCollapse(),
+        shrinkTowards = Alignment.Top,
+    ) +
         fadeOut(animationSpec = GlassMotion.fadeOut())
 
 /**
