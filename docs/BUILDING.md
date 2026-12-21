@@ -28,7 +28,7 @@ runtime image has to exist at all is in
   every variant's merged manifest is worth re-checking after a build-system change.
 - **Python 3.10+** with the `zstandard` module (`python -m pip install zstandard`).
   Only the runtime image builder needs it.
-- **Node.js**, which runs the agent's delete-guard checker on every test pass, and
+- **Node.js**, which runs the agent's permission checks on every test pass, and
   **npm**, only for vendoring the pi agent into that image.
 
 `build-apks.py` names the ones it can see for itself before it starts: the JDK, the
@@ -49,7 +49,7 @@ assets do not have them *or whose sources have changed since they were assembled
 (below), runs the unit suites and the tools that check what Gradle cannot see — the
 images, the vendored documentation, the relocator against real `.deb` files, the
 revision stamps, the terminal banners, the provider table, the
-agent's delete guard, the README icon — and then builds
+agent's permission tiers, the README icon — and then builds
 **`arm64`/`x64` × `debug`/`release`** in **one Gradle invocation**, so the four
 variant pipelines share one configuration phase and run in parallel. A failure
 still names the variant it happened to (`verifyApkPackaging<Flavour><BuildType>`).
@@ -174,7 +174,7 @@ one is. `build-apks.py` therefore compares each image's timestamp (the oldest of
 `bootstrap.zip`, `overlay.zip`, `content.zip`, `revision.txt`, `content-revision.txt`)
 against `IMAGE_INPUTS` — the builder,
 the prefix rewriter, the pinned product versions, the relocator, the `dpkg` wrapper,
-the delete guard and the storage self-test — and rebuilds a flavour whose image
+the permissions extension and the storage self-test — and rebuilds a flavour whose image
 predates one of them, naming the file that made it stale.
 
 The image carries one revision stamp per layer — `revision.txt` for the seed

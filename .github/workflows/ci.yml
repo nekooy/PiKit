@@ -114,8 +114,8 @@ jobs:
       - name: The interface strings
         run: python tools/check-locales.py
 
-      - name: The agent's delete guard
-        run: node tools/test-safety-guard.mjs
+      - name: The agent's permission tiers
+        run: node tools/test-permissions.mjs
 
       - name: The relocator's own self-check
         run: node tools/pikit-relocate.js --selfcheck
