@@ -31,6 +31,7 @@ import sys
 import tarfile
 import tempfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -221,8 +222,16 @@ def main() -> int:
             "are available to test against.",
         )
 
-    for name in available:
-        print(f"=== {name}")
+    def run_one(name: str) -> tuple[str, str, list[str], list[str]]:
+        out: list[str] = []
+        failures: list[str] = []
+        control_checked: list[str] = []
+
+        def check(condition: bool, description: str) -> None:
+            out.append(f"  {'ok  ' if condition else 'FAIL'}  {description}\n")
+            if not condition:
+                failures.append(description)
+
         source = CACHE / name
 
         with tempfile.TemporaryDirectory(prefix="pikit-relocate-") as scratch_name:
@@ -234,7 +243,7 @@ def main() -> int:
             original_data = next((data for member, data in original if member.startswith("data.tar")), None)
             if original_data is None:
                 check(False, f"{name}: no data.tar member in the source package")
-                continue
+                return name, "".join(out), failures, control_checked
             original_entries = entries_of(original_data)
 
             result = subprocess.run(
@@ -252,16 +261,16 @@ def main() -> int:
             )
             if result.returncode != 0:
                 check(False, f"{name}: relocator exited {result.returncode}: {result.stderr.strip()}")
-                continue
+                return name, "".join(out), failures, control_checked
             if "skipped" in result.stdout:
                 check(False, f"{name}: relocator skipped the package: {result.stdout.strip()}")
-                continue
+                return name, "".join(out), failures, control_checked
 
             patched = read_ar(work.read_bytes())
             patched_data = next((data for member, data in patched if member.startswith("data.tar")), None)
             if patched_data is None:
                 check(False, f"{name}: the rewrite destroyed the data.tar member")
-                continue
+                return name, "".join(out), failures, control_checked
 
             check(
                 len(original) == len(patched),
@@ -336,7 +345,7 @@ def main() -> int:
             files = 0
             for member, payload in members_with_data(patched_data):
                 if member.endswith("/"):
-                    continue
+                    return name, "".join(out), failures, control_checked
                 files += 1
                 if OLD_ID in payload:
                     leftover.append(member)
@@ -380,6 +389,15 @@ def main() -> int:
                 ),
             )
 
+        return name, "".join(out), failures, control_checked
+
+    with ThreadPoolExecutor(max_workers=min(4, len(available))) as pool:
+        results = list(pool.map(run_one, available))
+    for name, output, sample_failures, sample_control in results:
+        print(f"=== {name}")
+        print(output, end="")
+        failures.extend(sample_failures)
+        control_checked.extend(sample_control)
     check(
         bool(control_checked),
         "at least one sample names the prefix in control.tar, so the control check "

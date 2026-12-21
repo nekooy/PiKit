@@ -207,6 +207,22 @@ def run(command: list[str], *, capture: bool = False) -> tuple[int, str]:
     return process.wait(), "".join(lines)
 
 
+def abi_filter_arguments(flavors: list[str]) -> list[str]:
+    """
+    Narrows the vendored terminal-emulator's NDK build to a single-flavour run's ABI.
+
+    That library declares both supported ABIs for every variant, so an x64-only
+    `--flavor x64` build still configured and compiled the arm64 PTY shim — a
+    library the APK cannot contain. Passing the property only for a single-flavour
+    run leaves the default two-flavour build and every IDE build unchanged.
+    """
+    names = sorted(set(flavors))
+    if len(names) != 1:
+        return []
+    abi = ABI_DIRS.get(names[0])
+    return [f"-Ppikit.abiFilter={abi}"] if abi else []
+
+
 def gradle(tasks: list[str], *, extra: list[str] | None = None) -> tuple[int, str]:
     """
     Runs the Gradle wrapper, which is a `.bat` on Windows and a shell script here.
@@ -749,15 +765,25 @@ def run_tests(flavors: tuple[str, ...] = tuple(ABI_DIRS)) -> bool:
             continue
         runnable.append((name, check))
 
+    # The app's unit tests are ABI-independent — one flavour's task runs all of
+    # them — so a single-flavour run tests the flavour it is about to build
+    # rather than compiling the other ABI's debug variant first. The default
+    # two-flavour run keeps x64 as the one that runs the suite.
+    test_flavor = flavors[0] if len(flavors) == 1 else "x64"
+    test_task = f":app:test{test_flavor.capitalize()}DebugUnitTest"
+
     with ThreadPoolExecutor(max_workers=max(1, len(runnable))) as pool:
         check_futures = {pool.submit(check): name for name, check in runnable}
 
-        code, _ = gradle([":app:testX64DebugUnitTest", ":terminal-emulator:testDebugUnitTest"])
+        code, _ = gradle(
+            [test_task, ":terminal-emulator:testDebugUnitTest"],
+            extra=abi_filter_arguments(list(flavors)),
+        )
         if code != 0:
             log("FAIL the JVM test suites (see the output above)")
             failures.append("the JVM test suites")
         else:
-            results = APP / "build" / "test-results" / "testX64DebugUnitTest"
+            results = APP / "build" / "test-results" / test_task.rsplit(":", 1)[-1]
             total = sum(
                 int(part)
                 for file in results.glob("*.xml")
@@ -885,7 +911,8 @@ def build_apks(variants: list[tuple[str, str]]) -> tuple[bool, list[Path]]:
     banner("APKs: " + ", ".join(f"{flavor} {build_type}" for flavor, build_type in variants))
     started = time.monotonic()
     tasks = [assemble_task(flavor, build_type) for flavor, build_type in variants]
-    code, output = gradle(tasks, extra=["--continue"])
+    abi_arguments = abi_filter_arguments([flavor for flavor, _ in variants])
+    code, output = gradle(tasks, extra=["--continue", *abi_arguments])
 
     if code != 0 and any(marker in output for marker in STALE_APK_MARKERS):
         stale = variants_flagged_stale(output, variants)
@@ -896,7 +923,7 @@ def build_apks(variants: list[tuple[str, str]]) -> tuple[bool, list[Path]]:
         removed = clear_apk_outputs(tuple(stale))
         log(f"removed {removed} APK(s)")
         retry = [assemble_task(flavor, build_type) for flavor, build_type in stale]
-        code, output = gradle(retry, extra=["--no-build-cache", "--continue"])
+        code, output = gradle(retry, extra=["--no-build-cache", "--continue", *abi_arguments])
 
     built = collect_apks(variants)
     if built is None or code != 0:

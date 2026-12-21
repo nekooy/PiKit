@@ -70,7 +70,14 @@ debug device can see (ARCHITECTURE §12.2).
 
 The full four-APK command is the release gate. For a single-device loop,
 `--debug-only --flavor x64` builds the one APK the emulator installs and skips the
-other ABI's compile, dex and package work.
+other ABI's compile, dex and package work. A single `--flavor` run also selects
+that flavour's unit-test task (`:app:testArm64DebugUnitTest` for arm64) instead of
+compiling x64 first, and passes `-Ppikit.abiFilter=<abi>` so `terminal-emulator`
+configures and compiles the NDK shim for that one ABI rather than both — measured
+2.36 s of the 22 s warm `assembleX64Debug` profile went to the arm64 shim the APK
+never carries. `test-relocate.py` runs its cached-package samples through a
+four-worker pool (27.3 s → 11.2 s on this host), which puts it below the
+13 s JVM test invocation that was already the test phase's floor.
 
 `gradle.properties` turns the **configuration cache** on: the second and later
 builds of the same task set skip Gradle's configuration phase. A build script edit
