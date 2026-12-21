@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -50,7 +49,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
-import kotlin.math.abs
 
 /**
  * The interface's theme: the library's palette, one page step deeper, the reader's
@@ -73,10 +71,11 @@ import kotlin.math.abs
  * returned whole, so a reader who never opens the swatches sees the palette the
  * rewrite settled on.
  *
- * The derivation is HSL on purpose. The one judgement a hue needs is its chroma;
- * lightness is what makes a filled button readable under `onPrimary`, and the
- * numbers below are the library's own light/dark pair (#3482FF / #277AF7) stated as
- * relationships rather than copied as literals.
+ * The derivation keeps the library's hue and saturation weights and caps the accent
+ * fill's relative luminance at the library's own light/dark blue, because HSL
+ * lightness alone made teal, green and amber brighter than the blue they replace.
+ * [accentRoles] in `AccentPalette.kt` owns that rule and the white `onPrimary` it
+ * makes legible on every filled control.
  *
  * ## The light scheme's two groups
  *
@@ -205,7 +204,7 @@ private fun appDarkScheme(accent: AccentColor): Colors =
  */
 private fun Colors.withAccent(accent: AccentColor, dark: Boolean): Colors {
     if (accent == AccentColor.BLUE) return this
-    val roles = accentRoles(accent.seed, dark)
+    val roles = accentRoles(accent.seed, dark, primary.luminance())
     return copy(
         primary = roles.primary,
         onPrimary = roles.onPrimary,
@@ -224,131 +223,6 @@ private fun Colors.withAccent(accent: AccentColor, dark: Boolean): Colors {
         sliderKeyPoint = roles.sliderKeyPoint,
         sliderKeyPointForeground = roles.sliderKeyPointForeground,
     )
-}
-
-/** The accent's own roles, after [accentRoles] has derived them for one scheme. */
-private data class AccentRoles(
-    val primary: Color,
-    val onPrimary: Color,
-    val primaryVariant: Color,
-    val onPrimaryVariant: Color,
-    val disabledPrimary: Color,
-    val disabledOnPrimary: Color,
-    val disabledPrimaryButton: Color,
-    val disabledOnPrimaryButton: Color,
-    val disabledPrimarySlider: Color,
-    val primaryContainer: Color,
-    val onPrimaryContainer: Color,
-    val tertiaryContainer: Color,
-    val onTertiaryContainer: Color,
-    val sliderKeyPoint: Color,
-    val sliderKeyPointForeground: Color,
-)
-
-/**
- * One seed's accent roles for one scheme.
- *
- * ## The lightness is the library's, the hue is the reader's
- *
- * The default light/dark pair is HSL(217°, 100%, 60%) and HSL(216°, 93%, 56%) — the
- * same hue, saturation and a lightness three points apart. Every other accent keeps
- * its own hue and uses the same lightness, with its saturation clamped so a nearly
- * grey seed (green) still reads as a colour and a fully saturated one (teal) does
- * not turn into a neon sign.
- *
- * The container, disabled and live roles are fixed steps of that hue rather than
- * Material's tonal palette: the point is that the library's component shapes keep
- * the weights they were drawn with, so only the chroma moves.
- *
- * ## The ink is chosen, not pinned
- *
- * Miuix's own blue is dark enough for white, but an amber or a green at the same
- * lightness is not. [inkOn] asks the fill's luminance and returns the side of the
- * contrast pair that is legible, which is the same rule `PiAvatar` uses for its
- * discs.
- */
-private fun accentRoles(seed: Color, dark: Boolean): AccentRoles {
-    val (hue, sourceSaturation, _) = seed.toHsl()
-    val saturation = sourceSaturation.coerceIn(0.45f, 0.85f)
-    // The library's own light/dark weights: #3482FF is L60, #277AF7 is L56.
-    val primary = hsl(hue, saturation, if (dark) 0.56f else 0.60f)
-
-    return if (dark) {
-        val container = hsl(hue, saturation * 0.55f, 0.45f)
-        AccentRoles(
-            primary = primary,
-            onPrimary = inkOn(primary),
-            primaryVariant = hsl(hue, saturation, 0.50f),
-            onPrimaryVariant = hsl(hue, saturation * 0.45f, 0.80f),
-            disabledPrimary = hsl(hue, saturation * 0.35f, 0.30f),
-            disabledOnPrimary = hsl(hue, saturation * 0.25f, 0.50f),
-            disabledPrimaryButton = hsl(hue, saturation * 0.35f, 0.30f),
-            disabledOnPrimaryButton = hsl(hue, saturation * 0.25f, 0.55f),
-            disabledPrimarySlider = hsl(hue, saturation * 0.35f, 0.38f),
-            primaryContainer = container,
-            onPrimaryContainer = inkOn(container),
-            tertiaryContainer = hsl(hue, saturation * 0.45f, 0.26f),
-            onTertiaryContainer = hsl(hue, saturation * 0.70f, 0.78f),
-            sliderKeyPoint = primary.copy(alpha = 0.50f),
-            sliderKeyPointForeground = primary,
-        )
-    } else {
-        val container = hsl(hue, saturation * 0.70f, 0.68f)
-        AccentRoles(
-            primary = primary,
-            onPrimary = inkOn(primary),
-            primaryVariant = primary,
-            onPrimaryVariant = hsl(hue, saturation * 0.35f, 0.84f),
-            disabledPrimary = hsl(hue, saturation * 0.40f, 0.88f),
-            disabledOnPrimary = hsl(hue, saturation * 0.20f, 0.96f),
-            disabledPrimaryButton = hsl(hue, saturation * 0.40f, 0.88f),
-            disabledOnPrimaryButton = hsl(hue, saturation * 0.30f, 0.72f),
-            disabledPrimarySlider = hsl(hue, saturation * 0.40f, 0.82f),
-            primaryContainer = container,
-            onPrimaryContainer = inkOn(container),
-            tertiaryContainer = hsl(hue, saturation * 0.45f, 0.94f),
-            onTertiaryContainer = hsl(hue, saturation * 0.85f, 0.42f),
-            sliderKeyPoint = primary.copy(alpha = 0.30f),
-            sliderKeyPointForeground = primary,
-        )
-    }
-}
-
-/** The ink a filled accent control carries; see [accentRoles]'s KDoc. */
-private fun inkOn(background: Color): Color =
-    if (background.luminance() > 0.35f) Color.Black else Color.White
-
-/** One colour's hue in degrees and its saturation, the two inputs an accent keeps. */
-private fun Color.toHsl(): Triple<Float, Float, Float> {
-    val max = maxOf(red, green, blue)
-    val min = minOf(red, green, blue)
-    val lightness = (max + min) / 2f
-    val delta = max - min
-    if (delta == 0f) return Triple(0f, 0f, lightness)
-    val saturation = delta / (1f - abs(2f * lightness - 1f))
-    val hue = when (max) {
-        red -> 60f * (((green - blue) / delta) % 6f)
-        green -> 60f * (((blue - red) / delta) + 2f)
-        else -> 60f * (((red - green) / delta) + 4f)
-    }
-    return Triple(if (hue < 0f) hue + 360f else hue, saturation.coerceIn(0f, 1f), lightness)
-}
-
-/** The inverse of [toHsl]. */
-private fun hsl(hue: Float, saturation: Float, lightness: Float): Color {
-    val chroma = (1f - abs(2f * lightness - 1f)) * saturation
-    val sector = (((hue % 360f) + 360f) % 360f) / 60f
-    val second = chroma * (1f - abs(sector % 2f - 1f))
-    val (r, g, b) = when (sector.toInt()) {
-        0 -> Triple(chroma, second, 0f)
-        1 -> Triple(second, chroma, 0f)
-        2 -> Triple(0f, chroma, second)
-        3 -> Triple(0f, second, chroma)
-        4 -> Triple(second, 0f, chroma)
-        else -> Triple(chroma, 0f, second)
-    }
-    val match = lightness - chroma / 2f
-    return Color(r + match, g + match, b + match, 1f)
 }
 
 /**
@@ -742,13 +616,12 @@ object PiTone {
      * knockout ink, not the answer's ink) and `tertiaryContainer` (so pale in the
      * light scheme that it is nearly the page), so neither can be the bubble.
      *
-     * The fill is composed: the palette's `surfaceContainer` (the colour an answer
-     * card is) with `primary` mixed into it, at a share chosen from how much the base
-     * can absorb — [PROMPT_SHARE_LIGHT] on white, [PROMPT_SHARE_DARK] on the dark
-     * scheme's #242424. Under the default blue that lands at #DEEBFF and #25416C: one
-     * pale blue, one navy, both unmistakably the accent's hue and both legible in
-     * `onSurface` (15:1 and 7.4:1). Another accent gives the same two steps of its own
-     * hue.
+     * The fill is composed by [promptFill]: the palette's `surfaceContainer` (the
+     * colour an answer card is) with `primary` mixed into it. Under the default blue
+     * that lands at `#D8E6FB` on the light `#F7F7F7` card and `#2A4166` on the dark
+     * `#242424` card — one pale blue, one navy, both legible in `onSurface`. Because
+     * accent fills now share the library blue's perceived lightness, the other seven
+     * hues give the same two visible steps of their own hue instead of washing out.
      *
      * ## Why not a translucent wash
      *
@@ -761,28 +634,11 @@ object PiTone {
      * the colour the reader compares it with.
      */
     @Composable
-    fun prompt(): Color {
-        val base = MiuixTheme.colorScheme.surfaceContainer
-        val share = if (base.luminance() < DARK_BASE_LUMINANCE) {
-            PROMPT_SHARE_DARK
-        } else {
-            PROMPT_SHARE_LIGHT
-        }
-        return lerp(base, MiuixTheme.colorScheme.primary, share)
-    }
+    fun prompt(): Color = promptFill(
+        MiuixTheme.colorScheme.surfaceContainer,
+        MiuixTheme.colorScheme.primary,
+    )
 }
-
-/**
- * How much of the accent the reader's own message is mixed into the card colour.
- *
- * The two shares are one idea rather than two settings: the same *visual* weight of blue
- * on a white base and on a near-black one. 16% of #3482FF into white is #DEEBFF — plainly
- * blue, still pale enough that the answer beside it stays the brighter card; 34% of
- * #277AF7 into #242424 is #25416C — a navy that reads as the reader's half at a glance
- * without becoming the brightest thing on a black page.
- */
-private const val PROMPT_SHARE_LIGHT = 0.16f
-private const val PROMPT_SHARE_DARK = 0.34f
 
 /**
  * How much of the surface ink a secondary control on glass is washed with.
@@ -795,18 +651,6 @@ private const val CONTROL_ALPHA = 0.15f
 
 /** How much of a disabled neutral control's label survives on glass. */
 private const val CONTROL_DISABLED_INK_ALPHA = 0.45f
-
-/**
- * Where a base counts as dark, for the two shares above.
- *
- * 0.2 is between the light scheme's white card (1.0) and its `#F0F0F0` page (0.87) on
- * one side, and the dark scheme's #242424 card (0.017) on the other — no base the
- * palette offers is near the boundary, so this is a test of *which scheme* rather than
- * a taste threshold. It is not the luminance comparison the chip's KDoc rejects: that
- * one asked how far apart two roles were, this one asks how much accent a base can
- * absorb.
- */
-private const val DARK_BASE_LUMINANCE = 0.2f
 
 /**
  * The blur radius a floating control's glass is cut with.

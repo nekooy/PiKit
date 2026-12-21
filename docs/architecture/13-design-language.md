@@ -178,12 +178,28 @@ The measured consequence is small and real: a seeded tonal-spot scheme paints
 
 What came back is narrower: `AccentColor` (the same eight seeds as the avatars) goes
 through `accentRoles`, which derives only the primary pair and its containers, the
-disabled fills, the tertiary pair and the slider's key points, at the library's own
-lightness and saturation weights. Every neutral, error and surface role stays exactly
-what `lightColorScheme()` / `darkColorScheme()` said; `AccentColor.BLUE` is returned
-whole rather than derived, so the default appearance is still the palette the rewrite
-settled on. The accent's ink is chosen from the fill's luminance rather than pinned to
-white, because the amber and green at the blue's lightness do not carry it.
+disabled fills, the tertiary pair and the slider's key points. Every neutral, error and
+surface role stays exactly what `lightColorScheme()` / `darkColorScheme()` said;
+`AccentColor.BLUE` is returned whole rather than derived, so the default appearance is
+still the palette the rewrite settled on.
+
+**The accent's perceived lightness is the library blue's, not its HSL number.** At the
+blue's L60, the teal, green and amber fills measured relative luminance 0.686, 0.456
+and 0.475 against the blue's 0.239; at the dark L56 they measured 0.670, 0.419 and
+0.439 against `#277AF7`'s 0.211. Choosing the ink per fill therefore made `onPrimary`
+black for those three, and Miuix paints that role not only into a primary button's
+label but into the checked `Switch` thumb, the `Slider` knob and the `Checkbox` tick —
+an enabled teal toggle drew a black circle on its right. `accentRoles` now caps the
+fill at the library primary's luminance in the same scheme: a hue already below the
+ceiling keeps its preferred fill (indigo, red, pink and purple are unchanged), while
+teal, green and amber keep their hue and saturation and lower HSL lightness until
+their luminance is 0.237, 0.236 and 0.238 light, and 0.210 dark — fills `#0C9688`,
+`#38983D`, `#BD760F` light and `#0C8E81`, `#35903A`, `#B1700E` dark. `onPrimary` is
+white for every accent, carrying at least the library blue's 3.6:1 light and 4.0:1 dark
+contrast, so switch thumbs, slider knobs, checkbox ticks, primary button labels, the
+mode switch's chosen label and the send arrow all stay white. Containers are still
+pale steps that choose `inkOn` per fill, because dark ink is the legible knockout on a
+light container.
 
 The eight-colour enum is now two roles over one palette. `AvatarColor` is the disc:
 *content*, red in both schemes the way a photograph is. `AccentColor` is the scheme
@@ -1276,8 +1292,8 @@ one decision each makes that the shared vocabulary does not:
   holding the text **and the four controls**, in the order a thumb meets them: the
   command list and the attach control at the field's left corner, the context
   reading and the send button at its right — a glass disc whose 92% colour layer is the
-  accent disc with the `onPrimary` arrow while it can send (white under the default blue,
-  black under a bright accent), and the error disc with a white square
+  accent disc with the white `onPrimary` arrow while it can send (every accent fill is
+  capped to carry it; §13, *The accent is one hue*), and the error disc with a white square
   while an answer streams (`GlassFloatingActionButton` over the same `PiGlass.material()` as
   the frame). Grouping the two controls that *add something to the message* at the
   field's left is the correction: they are one kind of thing, and the corner a thumb
@@ -1379,12 +1395,19 @@ a code block's header and a tool card's output still use the same control.
   composer's own frame. What replaced them is one sentence: *a fill inside a container is
   a step from its content colour, not a role from the ramp* — `PiTone.inset()`, the
   surface's own ink at 10%, for a well, and `PiTone.prompt()`, the accent mixed into the
-  card colour (16% on white, 34% on the dark card), for the reader's own message. The
-  first is contrast rather than colour, so it is the same relative step on every surface
-  the app draws, in both schemes; the second is a *mix* rather than a translucent wash
-  for a measured reason — 14% of the accent over the dark page, which is black, is
-  #061122, and a bubble that dark is not blue until it is beside something blacker. Both
-  keep `onSurface` legible, which is the property the prompt bubble needed most.
+  card colour (16% on the light card, 34% on the dark card), for the reader's own
+  message. The first is contrast rather than colour, so it is the same relative step on
+  every surface the app draws, in both schemes; the second is a *mix* rather than a
+  translucent wash for a measured reason — 14% of the accent over the dark page, which
+  is black, is #061122, and a bubble that dark is not blue until it is beside something
+  blacker. Because the accent fill's luminance is already capped to the library blue's
+  (above), the mix has one weight for every hue: blue lands at `#D8E6FB` on the light
+  `#F7F7F7` card and `#2A4166` on the dark `#242424` card; teal, green and amber land
+  at `#D8E7E5`, `#DAE8D9`, `#EFE2D6` light and `#2A4641`, `#2E472E`, `#513D28` dark.
+  Those three used to be mixed from near-neon fills and measured only 1.05, 1.10 and
+  1.10:1 against the light card; now all eight accents sit at 1.18–1.23:1 light and
+  1.33–1.52:1 dark, with `onSurface` ink still near 16:1 and 9:1, which is the
+  property the prompt bubble needed most.
 - **The window-level dialog phrasing** (`PiConfirm` and `PiDialogAnswers` in the kit,
   `SettingsAlert` on the settings pages), because Miuix ships the window and not this
   app's two-answer question. `PiDialogAnswers` is the one
