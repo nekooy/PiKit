@@ -604,7 +604,7 @@ val LocalPiToast = staticCompositionLocalOf<PiToast?> { null }
  * touches, so the page under it stays usable while it is up. The bottom offset is read
  * in the layout phase rather than in composition: the chat band changes with the
  * keyboard on every animation frame, and a recomposition of the whole page for that is
- * exactly the cost `bandBottom` was written to avoid.
+ * exactly the cost `ChatViewport` was written to avoid.
  */
 @Composable
 fun PiToastProvider(content: @Composable () -> Unit) {

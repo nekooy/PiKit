@@ -31,14 +31,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,9 +71,7 @@ import pi.kit.mob.pi.ToolState
 import pi.kit.mob.ui.clipEntryFor
 import pi.kit.mob.ui.components.CopyButton
 import pi.kit.mob.ui.kit.PiTone
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -86,26 +82,12 @@ import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * One reading of the list's scroll state.
- *
- * The transcript is laid out in reverse: index 0 is the newest card at the visual
- * bottom. `canScrollBackward` is therefore the honest test of "there are older rows
- * above the viewport", and `!canScrollBackward` means the list rests on its tail.
- * LazyColumn reports the last item's *index*, and the row an answer is streaming into
- * changes height on every token — so an index test says "at the bottom" while a third
- * of the reply is still below the fold. The offset test is the honest one.
+ * One scroll input or release. Remeasuring an answer or the keyboard is neither.
  */
 internal data class FollowScrollEvent(
     val scrolling: Boolean,
-    /** `!LazyListState.canScrollBackward`, i.e. the reverse-laid viewport is at its tail. */
+    /** The measured end is visible, not just some part of the last answer. */
     val atBottom: Boolean,
-    /**
-     * True for the frames this app's own `scrollToItem` owns. A programmatic
-     * scroll is indistinguishable from a drag by its position — both move it —
-     * so the only way to tell them apart is for the code that starts one to say
-     * so.
-     */
-    val programmatic: Boolean,
 )
 
 /** Whether the transcript should keep chasing the tail of a running answer. */
@@ -123,19 +105,8 @@ internal data class FollowTailState(
     /**
      * Folds one reading of the scroll state.
      *
-     * The rule the user asked for, and the reason this is a state machine rather
-     * than a `computedStateOf` on the position: **following stops the moment the
-     * reader leaves the bottom**, and starts again the moment they come back to
-     * it.
-     *
-     * Both this and the reader write to the same scroll position, and a streamed
-     * answer scrolls on every token, so an unconditional `scrollToItem` is a tug
-     * of war the reader always loses: they scroll up to read a command's output
-     * and the next token yanks them back to the bottom, every few milliseconds.
-     * That is the "not smooth" this fixes, and it cannot be seen from the position
-     * alone — the position also moves when this scrolls it.
-     *
-     * Three decisions, each of which was wrong in an earlier draft:
+     * The explicit jump is a measured distance from the tail, not an input delta.
+     * It never enters this rule, so interrupting it cannot impersonate a gesture.
      *
      *  - **The position decides, not the start of the gesture.** Stopping on the
      *    first frame of a drag that *began* at the bottom looks right — "the
@@ -151,14 +122,8 @@ internal data class FollowTailState(
      *    token changes the list's content and therefore `atBottom` too — reading
      *    that as "the reader is at the bottom" would resume the follow without
      *    anybody touching the screen.
-     *  - **Our own scroll is not a gesture.** `scrollToItem` sets
-     *    `isScrollInProgress` exactly as a drag does, so without
-     *    [FollowScrollEvent.programmatic] every follow would turn itself off on
-     *    its own first frame.
      */
     fun onScroll(event: FollowScrollEvent): FollowTailState = when {
-        event.programmatic -> this
-
         event.scrolling ->
             copy(follows = event.atBottom, dragging = !event.atBottom)
 
@@ -175,25 +140,14 @@ internal data class FollowTailState(
  * The live answer to "is the transcript following its own tail", and the one thing the
  * chat screen is still allowed to do about it.
  *
- * A class rather than a bare `State<FollowTailState>` because the reader's own actions
- * have to be able to move it: tapping a message does not move the scroll position, so
- * nothing about the scroll state would say they want the tail again. [enable] is the
- * only write the page makes; the rule itself stays in [FollowTailState], which is
- * immutable and tested on its own.
- *
- * There used to be a `stop` as well, for the turn rail's jump — a jump to an earlier
- * turn is the reader saying "not the tail", and a programmatic scroll is deliberately
- * invisible to the rule, so nothing else could carry that intent. The rail was removed
- * (see ARCHITECTURE.md, "The turn rail was removed") and `stop` went with it: the
- * reader's own scrolling is the only thing that stops the follow now.
+ * Opening a disclosure can [stop] following without scrolling; sending a prompt
+ * or finishing a jump to the latest message can [enable] it. The
+ * rule for scroll events stays in [FollowTailState], immutable and tested on its own.
  */
 internal class FollowTailController(initial: FollowTailState) {
     private val state = mutableStateOf(initial)
 
     val follows: Boolean get() = state.value.follows
-
-    /** The state as a composable [State], so a change recomposes the reader. */
-    val asState: State<FollowTailState> get() = state
 
     /** Turns following back on. The position decides from here. */
     fun enable() {
@@ -212,8 +166,8 @@ internal class FollowTailController(initial: FollowTailState) {
         if (state.value.follows) state.value = FollowTailState(follows = false)
     }
 
-    internal fun apply(next: FollowTailState) {
-        if (next != state.value) state.value = next
+    internal fun onScroll(event: FollowScrollEvent) {
+        state.value = state.value.onScroll(event)
     }
 }
 
@@ -224,69 +178,6 @@ internal class FollowTailController(initial: FollowTailState) {
  * imitate; the three disclosures are the only readers.
  */
 internal val LocalFollowTail = staticCompositionLocalOf<FollowTailController?> { null }
-
-/**
- * Folds the list's scroll state into a [FollowTailController], once per change.
- *
- * `snapshotFlow` rather than a state read in composition, so the decision costs
- * no recomposition of the transcript: this runs on every frame of a scroll and
- * on every streamed token, and a `computedStateOf` reading the same values would
- * dirty the whole list each time.
- *
- * [programmatic] is the app's own flag, and it has to come from the caller: the
- * one scroll this file's rule must not read as the reader leaving is a scroll
- * the *caller* started, and a local copy here would never be set by anyone. It
- * was a local copy until this signature changed, which is why a follow that
- * landed anywhere but the very bottom — which is what `scrollToItem(last)` did
- * for an answer taller than the screen — turned the following off with its own
- * first frame and left the transcript with no way back to the tail.
- */
-@Composable
-internal fun rememberFollowTail(
-    listState: LazyListState,
-    programmatic: State<Boolean>,
-): FollowTailController {
-    val controller = remember { FollowTailController(FollowTailState()) }
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            Triple(listState.isScrollInProgress, listState.canScrollBackward, programmatic.value)
-        }
-            .distinctUntilChanged()
-            .collect { (scrolling, canScrollBackward, ours) ->
-                controller.apply(
-                    controller.asState.value.onScroll(
-                        FollowScrollEvent(
-                            scrolling = scrolling,
-                            atBottom = !canScrollBackward,
-                            programmatic = ours,
-                        ),
-                    ),
-                )
-            }
-    }
-    return controller
-}
-
-/**
- * Puts the end of the transcript on screen.
- *
- * The transcript is reverse-laid, so index 0 already carries the newest card's
- * bottom edge to the list's bottom padding. There is no leftover distance to probe
- * and no second movement: `animateScrollToItem(0)` travels monotonically to the
- * tail, and `scrollToItem(0)` is the exact settled position. The previous
- * `scrollToItem(last) + scrollBy(END_PROBE)` measured the forward list's two
- * paddings and then chased the result for three frames; reversing the layout makes
- * the tail the origin instead of a coordinate derived from measured heights.
- */
-internal suspend fun LazyListState.scrollToEnd(itemCount: Int, animate: Boolean) {
-    val count = maxOf(itemCount, layoutInfo.totalItemsCount)
-    if (count <= 0) return
-    if (animate) {
-        animateScrollToItem(0)
-    } else {
-        scrollToItem(0)
-    }
-}
 
 /** What the fold chip shows about the turn it hides. */
 internal data class TurnSummaryData(
@@ -415,7 +306,7 @@ private fun ToolFamily.ink(state: ToolState): Color = when (state) {
 
 @Composable
 internal fun ToolCallRow(item: ChatItem.Tool, text: Strings) {
-    // `rememberSaveable`, not `remember`: a `LazyColumn` disposes the items that
+    // `rememberSaveable`, not `remember`: a `LazyLayout` disposes the items that
     // scroll out of its viewport, and a plain `remember` goes with them — so a card
     // the reader had opened came back closed as soon as it left the screen and came
     // back. Lazy items are wrapped in a `SaveableStateProvider` keyed by the item's

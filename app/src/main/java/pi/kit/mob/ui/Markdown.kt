@@ -190,14 +190,13 @@ internal enum class MdAlign { Start, Center, End }
  *
  * ## Why this is a plain `Column`, and must stay one
  *
- * A reply is **one** item of the transcript's own `LazyColumn`. A `LazyColumn`
+ * A reply is **one** item of the transcript's own `LazyLayout`. A `LazyColumn`
  * *here* looked like the obvious fix for "打开含许多公式的对话会非常卡"，because it
  * would measure only the blocks near the viewport — and it is a crash, twice over,
  * which is what makes this a comment rather than a style preference.
  *
- * The transcript's own item is inside the page's `LazyColumn`, but the wrapper
- * around the reply (a `SelectionContainer` around the bubble) hands this column an
- * infinite main-axis constraint. A `LazyColumn` here would therefore be measured
+ * The transcript has a bounded height but measures each card with an infinite
+ * main-axis constraint. A `LazyColumn` here would therefore be measured
  * inside another scrollable container, and it refuses that outright:
  *
  * ```
@@ -238,11 +237,8 @@ internal enum class MdAlign { Start, Center, End }
  * **twice**, and it threw
  * `IllegalStateException: Vertically scrollable component was measured with an infinity
  * maximum height constraints` both times — the first from a `Column(verticalScroll)`
- * host, and the second from the transcript, which one would expect to supply a bounded
- * height because an answer is an item of a `LazyColumn`. Read from `logcat` on the
- * second attempt rather than assumed: the transcript does not, because the item is
- * wrapped in `SelectionContainer` and the bubble, and the constraint that arrives is
- * infinite.
+ * host, and the second from the transcript. The outer viewport is bounded but the
+ * card is not. This holds for both the old `LazyColumn` and `TranscriptLayout` (§7.3).
  *
  * So: **do not make this a lazy list.** A caller cannot be trusted to have a bounded
  * height, and the failure is a crash rather than a slow frame. What pays for a long reply

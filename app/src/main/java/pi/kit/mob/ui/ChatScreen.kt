@@ -48,24 +48,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -84,7 +79,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -94,7 +88,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -136,7 +129,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.Clipboard
 import kotlinx.coroutines.CoroutineScope
@@ -163,7 +156,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -208,7 +200,6 @@ import pi.kit.mob.ui.WorkspacePickerSheet
 import pi.kit.mob.ui.chat.ChatPictureCache
 import pi.kit.mob.ui.chat.ChatStatusPill
 import pi.kit.mob.ui.chat.ChatTone
-import pi.kit.mob.ui.chat.FollowTailController
 import pi.kit.mob.ui.chat.LocalFollowTail
 import pi.kit.mob.ui.chat.NoticeCard
 import pi.kit.mob.ui.chat.PictureSource
@@ -217,6 +208,7 @@ import pi.kit.mob.ui.chat.PictureTileFrame
 import pi.kit.mob.ui.chat.PictureViewer
 import pi.kit.mob.ui.chat.PreparedImage
 import pi.kit.mob.ui.chat.SEND_IMAGE_MAX_EDGE
+import pi.kit.mob.ui.chat.answerTextTop
 import pi.kit.mob.ui.chat.dimensionNote
 import pi.kit.mob.ui.chat.disclosureEnter
 import pi.kit.mob.ui.chat.disclosureExit
@@ -225,12 +217,12 @@ import pi.kit.mob.ui.chat.PromptPictures
 import pi.kit.mob.ui.chat.ReasoningBlock
 import pi.kit.mob.ui.chat.ReasoningToggle
 import pi.kit.mob.ui.chat.ToolCallRow
+import pi.kit.mob.ui.chat.TranscriptLayout
+import pi.kit.mob.ui.chat.TranscriptScrollState
 import pi.kit.mob.ui.chat.TurnSummaryData
 import pi.kit.mob.ui.chat.TurnSummaryRow
 import pi.kit.mob.ui.chat.WaitingReplyIndicator
-import pi.kit.mob.ui.chat.rememberFollowTail
 import pi.kit.mob.ui.chat.screenRect
-import pi.kit.mob.ui.chat.scrollToEnd
 import pi.kit.mob.ui.components.chatPresetName
 import pi.kit.mob.ui.components.chatPresetSummary
 import pi.kit.mob.ui.kit.AvatarSpeaker
@@ -349,20 +341,15 @@ internal data class PendingImage(
  * page: they are modal over content that is not on screen any more, so a page switch is a
  * reasonable way to answer them.
  *
- * `listState` is the transcript's scroll position and the anchor for the follow rule.
- * [ChatScreen] hands it to `rememberFollowTail`, which is remembered per composition — so
- * the scroll offset survives a page switch and the follow rule's own "did the reader scroll
- * away" flag does not. That is the safe half of the pair: a switched-back-to chat page that
- * starts out following the answer is the behaviour the user asked for by looking at the
- * chat tab again.
+ * `listState` retains the reading anchor and follow mode, not the page's layout nodes.
+ * A page switch must not pull a reader away from an older row.
  */
 internal class ChatComposerState {
     /**
      * This composer's draft.
      *
      * The whole object is swapped for the shared message-less draft by
-     * [ChatComposerStates]; the scroll state and placement flag below stay with the
-     * conversation either way.
+     * [ChatComposerStates]; the scroll state stays with the conversation either way.
      */
     internal var draft = ChatDraftState()
 
@@ -382,16 +369,14 @@ internal class ChatComposerState {
         set(value) { draft.notice = value }
 
     /** The transcript's scroll position. */
-    val listState = LazyListState()
-
+    val listState = TranscriptScrollState()
 }
 
 /**
  * What a draft is: the words, the attachments and the notice above the composer.
  *
  * Split out of [ChatComposerState] because a message-less conversation shares this
- * half — the whole of what a draft is — while its scroll state and placement flag stay
- * its own.
+ * half — the whole of what a draft is — while its scroll state stays its own.
  */
 @Stable
 internal class ChatDraftState {
@@ -564,6 +549,8 @@ internal fun ChatScreen(
     // Owned by `RootContent`, above the page crossfade, so a page switch does not destroy
     // it — see [ChatComposerState] for what that cost and why `rememberSaveable` is not
     // the fix.
+    // Each conversation owns its list, even when it shares a draft. Do not scroll
+    // on page entry or when a running conversation first acquires its file name.
     val listState = composer.listState
     val density = LocalDensity.current
     val focus = LocalFocusManager.current
@@ -883,20 +870,6 @@ internal fun ChatScreen(
             cameraPermission.launch(Manifest.permission.CAMERA)
         }
     }
-
-    // Interrupting a programmatic scroll to look at something above must not be
-    // mistaken for "the reader scrolled away". `programmatic` marks the frames
-    // this file's own scrolling owns. It belongs to the follow rule, which cannot
-    // tell a snap it asked for from a drag by looking at the offset — so it is
-    // declared here and handed *to* the rule rather than kept privately inside it,
-    // where nothing would ever set it.
-    val programmatic = remember { mutableStateOf(false) }
-
-    // The agent is what the follow rule is about: while a turn runs, the tail is
-    // where the reader wants to be unless they have said otherwise. The rule
-    // itself is a pure state machine in `chat/Transcript.kt`, so it can be tested
-    // on the JVM; this is only the wiring.
-    val follow = rememberFollowTail(listState, programmatic)
 
     // The conversation list is a page, not a dialog: it needs room for search,
     // multi-select and per-conversation actions. It registers its own back handler
@@ -1223,8 +1196,6 @@ internal fun ChatScreen(
                 text = text,
                 rows = rows,
                 listState = listState,
-                follow = follow,
-                programmatic = programmatic,
                 pictureViewerUp = viewerUp,
                 expandedTurns = expandedTurns,
                 onToggleTurn = { turn ->
@@ -1279,7 +1250,7 @@ internal fun ChatScreen(
                     focus.clearFocus()
                     // The reader's own action overrides whatever the scroll was
                     // doing: a prompt is the one thing that always wants the tail.
-                    follow.enable()
+                    scope.launch { listState.showLatest(animate = false) }
                     if (prompt.startsWith("!") && images.isEmpty() && edit == null) {
                         // Escape hatch: run a shell command without the model, the
                         // same convention pi's own editor uses.
@@ -1364,7 +1335,7 @@ internal fun ChatScreen(
                                     // A shell line that runs a command this page asked for:
                                     // `runBash` puts the output in the transcript as a notice,
                                     // which is the same path the `!` prefix in the composer takes.
-                                    follow.enable()
+                                    scope.launch { listState.showLatest(animate = false) }
                                     session.runBash(line)
                                 }
                             },
@@ -1730,9 +1701,7 @@ private fun ChatPage(
     state: ConversationState,
     text: Strings,
     rows: List<TranscriptRow>,
-    listState: LazyListState,
-    follow: FollowTailController,
-    programmatic: MutableState<Boolean>,
+    listState: TranscriptScrollState,
     expandedTurns: Set<Int>,
     onToggleTurn: (Int) -> Unit,
     /** The live draft. Only the composer reads its text and attachments. */
@@ -1873,12 +1842,6 @@ private fun ChatPage(
     // One card per subject, computed here rather than inside the item so the list
     // measures one item per turn instead of one per message. See [transcriptCards].
     val cards = remember(drawn) { transcriptCards(drawn) }
-    // The transcript is laid out bottom-up: reverseLayout anchors item 0 to the
-    // composer's edge, so the keyboard can move the whole viewport by one layer
-    // translation while its content stays locked to it. The source order is
-    // therefore newest first; every chronological calculation below keeps using
-    // `cards` and its original index.
-    val visualCards = remember(cards) { cards.asReversed() }
     val invalidatedFrom = remember(cards, editingPromptKey) {
         firstInvalidatedCardIndex(cards, editingPromptKey)
     }
@@ -1901,33 +1864,6 @@ private fun ChatPage(
         state.composerFacts()
     }
 
-    FollowTranscriptEnd(listState, follow, programmatic, hasMessages = cards.isNotEmpty() && !pictureViewerUp)
-    ResumeFollowAtBottom(listState, follow, programmatic, hasMessages = cards.isNotEmpty() && !pictureViewerUp)
-
-    // One scroll position belongs to one conversation.
-    //
-    // The state is hoisted above the page crossfade (`ChatComposerState`), so the offset
-    // survives a page switch — which is what it is for. It also survived the *conversation*
-    // changing, and that is not the same thing: a new conversation inherited the previous
-    // one's first visible index, and every question about the list answered from a
-    // position that no longer existed. `canScrollForward` was the visible half — the
-    // jump-to-latest control stayed on screen over an empty conversation and did nothing
-    // when tapped, because it is a *measurement* of a laid-out list and the list was not
-    // there to be measured. Resetting here means the state a conversation is entered with
-    // is the state it has, and the control's own gate (below) covers the one frame before
-    // the new list has been measured.
-    LaunchedEffect(state.sessionFile) {
-        // The list is reverse-laid: item 0 is the newest card at the tail, so every
-        // conversation opens at its end without a pre-measure request or a follow
-        // coroutine. Resetting here only clears a position inherited from another
-        // conversation when the composer state is shared.
-        listState.scrollToItem(0)
-    }
-
-    // The composer band's insets: the objects here, their heights inside the layout
-    // modifier, so a keyboard animation is a layout and not a recomposition.
-    val imeInsets = WindowInsets.ime
-    val barInsets = WindowInsets.navigationBars
     // The colour the band's own surface, its rank and the strip under the field are
     // painted with. Read inside the draws and nowhere else.
     val bandSurface = MiuixTheme.colorScheme.surface
@@ -1952,7 +1888,6 @@ private fun ChatPage(
     // gesture — the same moment a held conversation row in the drawer answers.
     val haptics = LocalPiHaptics.current
 
-
     // The page, and the layer its bar floats on.
     //
     // The reference draws the top of the screen as a *surface* the conversation runs
@@ -1961,62 +1896,25 @@ private fun ChatPage(
     // opposite of that — an opaque strip that pushes the content down — so this page
     // draws its own frame: the transcript fills the window, a gradient covers its first
     // stretch, and the marks sit on the gradient.
-
-
+    //
     // The transcript is the page's glass layer: the header's capsules sample it, so a
     // row scrolling under the header is what the material blurs. The header sits
     // outside the layer — a control inside it would sample its own output.
     val chatBackdrop = rememberPiBackdrop()
     CompositionLocalProvider(
         LocalPiBackdrop provides chatBackdrop,
-        LocalFollowTail provides follow,
+        LocalFollowTail provides listState.follow,
     ) {
-        Box(Modifier.fillMaxSize()) {
-            // The transcript fills the page and the composer floats over its bottom, so the
-            // conversation runs *behind* the band rather than being cut by it. That is what
-            // lets the bottom fade start where the reference draws it — at the field's top —
-            // instead of at the top of the chip row, which is where the band's own edge used
-            // to fall.
-            val density = LocalDensity.current
-            val airPx = with(density) { BAND_AIR.roundToPx() }
-            val barsPx = barInsets.getBottom(density)
-            val restFootPx = composerFootPx(imePx = 0, barsPx = barsPx, airPx = airPx)
-            var bandContentPx by remember { mutableIntStateOf(0) }
-            var bandHeightPx by remember { mutableIntStateOf(0) }
-            val bottomStack: Dp = with(density) {
-                (bandContentPx + restFootPx).toDp()
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // The width cap belongs to the window. Its decision must not be
+            // recomposed for every change in the list's available height.
+            val proseWidth = if (maxWidth >= WIDE_TRANSCRIPT_WINDOW) {
+                Modifier.widthIn(max = MAX_TRANSCRIPT_WIDTH)
+            } else {
+                Modifier.fillMaxWidth()
             }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    // Tapping anywhere that is not a control gives up the composer's
-                    // focus, and clearing focus is what closes the text toolbar — the
-                    // floating "粘贴 / 全选" strip Compose shows over a long-pressed field.
-                    //
-                    // Nothing else did. The text field deselects and hides its toolbar
-                    // when it *loses* focus, but Compose does not move focus on a tap: a
-                    // tap on the transcript is delivered to the `LazyColumn`, which has no
-                    // opinion about focus, so the field stayed focused with its selection
-                    // live and the toolbar stayed on screen. The report was exactly that —
-                    // long-press the input, get the paste button, tap the empty area, and
-                    // it will not go away.
-                    //
-                    // `detectTapGestures` sees the Main pass, which runs **bottom-up**, so
-                    // every button, chip and text-selection handle has already consumed its
-                    // own press by the time this runs; and because only the *down* is
-                    // consumed here, a drag still reaches the list and scrolls it. A tap on
-                    // the field itself never reaches this: the text field consumes it.
-                    .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = {
-                            focusManager.clearFocus()
-                        },
-                    )
-                },
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                // Centre the prose measure on wide windows without moving the chrome.
-                BoxWithConstraints(
+            val transcript: @Composable (PaddingValues) -> Unit = { padding ->
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         // The transcript's own layer, and it covers the **empty state
@@ -2043,13 +1941,7 @@ private fun ChatPage(
                     // toolbar, which is the behaviour this page no longer wants. The
                     // gesture belongs to the message now — a long press opens the page's
                     // own menu. Selection opens the message's source in its own sheet.
-                    Box(
-                        modifier = if (maxWidth >= WIDE_TRANSCRIPT_WINDOW) {
-                            Modifier.widthIn(max = MAX_TRANSCRIPT_WIDTH)
-                        } else {
-                            Modifier.fillMaxWidth()
-                        },
-                    ) {
+                    Box(modifier = proseWidth) {
                         // A conversation nothing has been sent to is not a blank
                         // area: it is the one place the page can say what it is for.
                         // The title does that and the line under it is a tip from the
@@ -2087,24 +1979,14 @@ private fun ChatPage(
                                 )
                             }
                         } else {
-                            LazyColumn(
+                            TranscriptLayout(
                                 state = listState,
+                                cards = cards,
+                                frozen = pictureViewerUp,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    // The viewport keeps the window's full height and is
-                                    // translated as a whole by the live keyboard rise.
-                                    // Because the list is reverse-laid its tail is pinned
-                                    // to the bottom padding, which contains only the
-                                    // resting composer foot. Both move on the platform's
-                                    // single inset clock: no contentPadding change, no
-                                    // dispatchRawDelta, no second scroll clock.
-                                    .transcriptKeyboardLift(
-                                        ime = imeInsets,
-                                        bars = barInsets,
-                                        liftByIme = !historyOpen,
-                                    )
                                     // The transcript is the only thing in the page's
-                                    // backdrop. The layer lives on the `BoxWithConstraints`
+                                    // backdrop. The layer lives on the `Box`
                                     // above, so the empty state is recorded too; the
                                     // composer and its chips stay outside it, or they
                                     // would sample their own blur output.
@@ -2129,59 +2011,10 @@ private fun ChatPage(
                                     // stops growing, which is the one moment the
                                     // announcement is useful.
                                     .semantics { liveRegion = LiveRegionMode.Polite },
-                                // The bottom inset is the transcript's breathing room against
-                                // the composer. An answer that ended flush against the band
-                                // read as cut off rather than as finished, which is the report
-                                // that asked for two lines of the body style's air; one line is
-                                // what is left, because the band's own edge and the fill step
-                                // carry the separation and the last line only has to not touch
-                                // it.
-                                //
-                                // The right inset used to reserve the turn rail's column;
-                                // the rail is gone, so the transcript keeps its own gutter
-                                // on both sides and the answer gets that 26dp of width back.
-                                contentPadding = PaddingValues(
-                                    start = TRANSCRIPT_GUTTER,
-                                    end = TRANSCRIPT_GUTTER,
-                                    // The bar floats over the list, so the list starts
-                                    // *under* it: this is the clearance that keeps a
-                                    // restored conversation's first row off the capsules,
-                                    // and it is content padding rather than a margin for
-                                    // the reason a scroll must still be able to put that
-                                    // row under the fade.
-                                    top = 10.dp + headerSpace,
-                                    // The resting composer and one line of air. The
-                                    // keyboard's travel is not part of this padding: it
-                                    // moves the viewport's placement, so the padding
-                                    // never changes during an IME animation.
-                                    bottom = TRANSCRIPT_TAIL_SPACE + bottomStack,
-                                ),
-                                // No uniform gap. See `rowGap`: the space between two rows is
-                                // a statement about what the two rows *are*, and one number
-                                // for every pair is what made a prompt, its band, its steps
-                                // and its answer read as one undifferentiated stream.
-                                verticalArrangement = Arrangement.spacedBy(0.dp),
-                                reverseLayout = true,
-                            ) {
-                                if (state.isCompacting) {
-                                    // A labelled pill rather than a spinner: it says
-                                    // *what* is running as well as *that* something is,
-                                    // and it is the same shape the tool rows wear while
-                                    // they have not come back yet.
-                                    item(key = "compacting") {
-                                        ChatStatusPill(
-                                            label = text.chat.compacting,
-                                            tone = ChatTone.Live,
-                                            modifier = Modifier.padding(top = MODULE_GAP),
-                                        )
-                                    }
-                                }
-                                // The breathing dot that fills the silence after a prompt
-                                // has gone out and before the first thinking/text/tool
-                                // fragment arrives. Source index 0 is the visual bottom in
-                                // a reverse list, so it precedes the newest card here;
-                                // while hidden it measures zero and costs nothing.
-                                item(key = "waiting-reply") {
+                                contentPadding = padding,
+                                status = {
+                                    // Both indicators belong to the end of the conversation,
+                                    // not to a card whose key the reader can be anchored to.
                                     AnimatedVisibility(
                                         visible = awaitingFirstReply,
                                         enter = fadeIn(animationSpec = GlassMotion.fadeIn()) +
@@ -2209,25 +2042,17 @@ private fun ChatPage(
                                             WaitingReplyIndicator(label = text.chat.waitingReply)
                                         }
                                     }
-                                }
-                                itemsIndexed(
-                                    items = visualCards,
-                                    key = { _, card -> card.key },
-                                    contentType = { _, card -> card is TranscriptCard.Prompt },
-                                ) { visualIndex, card ->
-                                    val index = cards.lastIndex - visualIndex
-                                    // No `animateItem` here, and that is a fix rather
-                                    // than an omission. `Modifier.animateItem` replays
-                                    // its appearance animation **every time an item
-                                    // enters composition** — which for a lazy list is
-                                    // every time a row scrolls back into view — so the
-                                    // transcript flickered while scrolling, and its
-                                    // default placement and disappearance springs fought
-                                    // the follow rule, which is scrolling the same list
-                                    // on every streamed token. A message list is the one
-                                    // list where an entrance animation cannot be afforded:
-                                    // the reader is watching it change continuously.
-                                    //
+                                    if (state.isCompacting) {
+                                        ChatStatusPill(
+                                            label = text.chat.compacting,
+                                            tone = ChatTone.Live,
+                                            modifier = Modifier.padding(top = MODULE_GAP),
+                                        )
+                                    }
+                                },
+                                card = { index, card ->
+                                    // No entrance or placement spring: row recycling is
+                                    // not a new message and scrolling already places it.
                                     // The gap is between two *cards*, which is the same
                                     // question `rowGap` answers between two rows: the two
                                     // rows that meet here are the last of the previous card
@@ -2311,384 +2136,338 @@ private fun ChatPage(
                                             )
                                         }
                                     }
-                                }
-                            }
+                                },
+                            )
                         }
-
                     }
-
-                    // The turn rail used to stand here, on the right edge of the
-                    // transcript's own column. It is gone — see ARCHITECTURE.md,
-                    // "The turn rail was removed" — so this box now holds only the list,
-                    // and the jump-to-latest button below is the one control over it.
                 }
-
-                // The button owns its scroll-state read and reveal debounce; see
-                // [JumpToLatestControl] for why the page must not read the flag itself.
-                JumpToLatestControl(
-                    listState = listState,
-                    itemCount = cards.size,
-                    hasCards = cards.isNotEmpty(),
-                    follow = follow,
-                    programmatic = programmatic,
-                    label = text.chat.jumpToLatest,
-                    bandHeightPx = { bandHeightPx },
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                )
             }
-
-            // The notices and the composer, floating over the transcript's last stretch.
-            // Their height is published to the list as its bottom content padding, so
-            // the end of the conversation still scrolls clear of the band; what changed
-            // is only what happens *above* that end, where a row now passes behind the
-            // band and fades at the field's top instead of meeting the chips' edge.
-            //
-            // The notices are in the same stack because both are things said *to* the
-            // reader about what they are doing rather than part of the conversation.
-            //
-            // One notice for "the agent is not there". A `Failed` agent and a
-            // `lastError` are usually the same event — `runCommand`'s catch writes
-            // both — and two stacked bars made one failure look like two. The agent's
-            // own message is the better half of the pair: it carries the exit code and
-            // pi's stderr.
-            //
-            // Retry is the action the notice needs and did not have. A failed launch
-            // also disables the composer (`enabled = agent is Running`), so there was
-            // no control anywhere on the chat page that would bring the agent back:
-            // the only recovery was to change a model or a provider and hope something
-            // called `startAgent` — which is exactly the report that switching
-            // provider "does not load it" until the app is restarted. It is the *filled*
-            // kind of button because while the agent is down it is the page's only
-            // available action.
-            //
-            // The body is cut to [NOTICE_LINES] lines: pi's stderr is a process dump
-            // measured at well over a screen, and a notice that grows to the whole page
-            // buries the composer under the report it is making. The first three lines
-            // carry the reason and a stack frame or two, and the rest is the Terminal
-            // tab's job.
-            Column(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    // The keyboard lifts **this column and nothing else**: the page's
-                    // height, and with it the transcript's measurement, stays put while
-                    // the keyboard animates. `onSizeChanged` sits *after* the inset, so
-                    // what the list pads its end by is the band's own content height and
-                    // not the keyboard's — which is what keeps a keyboard close from
-                    // re-measuring every row of the conversation on each step of it.
-                    // The larger of the two insets plus [BAND_BOTTOM_AIR], resolved in
-                    // layout: the union alone put the field's bottom edge *on* the
-                    // keyboard — measured, 5px of it — which is the "输入框和键盘之间没有
-                    // 间距" report, and on a phone whose gesture strip reports zero it put
-                    // the field on the screen's edge.
-                    // **Before** the inset: a draw declared after `bandBottom` is a node
-                    // the size of the *content*, so the strip the inset adds was outside
-                    // it and the transcript showed through under the field. Declared
-                    // first, this node spans content and inset together.
-                    .onGloballyPositioned { bandCoords = it }
-                    .drawBehind {
-                        val surface = bandSurface
-                        val top = fieldTopPx
-                        if (top > 0f) {
-                            val rampTop = (top - BAND_FADE.toPx()).coerceAtLeast(0f)
-                            if (top > rampTop) {
+            ChatViewport(
+                headerSpace = headerSpace,
+                hasCards = cards.isNotEmpty(),
+                liftByIme = !historyOpen,
+                bandSurface = bandSurface,
+                toasts = toasts,
+                modifier = Modifier
+                    .fillMaxSize()
+                    // Tapping anywhere that is not a control gives up the composer's
+                    // focus, and clearing focus is what closes the text toolbar — the
+                    // floating "粘贴 / 全选" strip Compose shows over a long-pressed field.
+                    //
+                    // Nothing else did. The text field deselects and hides its toolbar
+                    // when it *loses* focus, but Compose does not move focus on a tap: a
+                    // tap on the transcript is delivered to the list, which has no
+                    // opinion about focus, so the field stayed focused with its selection
+                    // live and the toolbar stayed on screen. The report was exactly that —
+                    // long-press the input, get the paste button, tap the empty area, and
+                    // it will not go away.
+                    //
+                    // `detectTapGestures` sees the Main pass, which runs **bottom-up**, so
+                    // every button, chip and text-selection handle has already consumed its
+                    // own press by the time this runs; and because only the *down* is
+                    // consumed here, a drag still reaches the list and scrolls it. A tap on
+                    // the field itself never reaches this: the text field consumes it.
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { focusManager.clearFocus() })
+                    },
+                jump = {
+                    JumpToLatestControl(
+                        listState = listState,
+                        hasCards = cards.isNotEmpty(),
+                        label = text.chat.jumpToLatest,
+                    )
+                },
+                transcript = transcript,
+            ) {
+                // Notices and chips float above the transcript. The viewport continues
+                // the field's solid fill down through the foot to the bottom of the page.
+                //
+                // The notices are in the same stack because both are things said *to* the
+                // reader about what they are doing rather than part of the conversation.
+                //
+                // One notice for "the agent is not there". A `Failed` agent and a
+                // `lastError` are usually the same event — `runCommand`'s catch writes
+                // both — and two stacked bars made one failure look like two. The agent's
+                // own message is the better half of the pair: it carries the exit code and
+                // pi's stderr.
+                //
+                // Retry is the action the notice needs and did not have. A failed launch
+                // also disables the composer (`enabled = agent is Running`), so there was
+                // no control anywhere on the chat page that would bring the agent back:
+                // the only recovery was to change a model or a provider and hope something
+                // called `startAgent` — which is exactly the report that switching
+                // provider "does not load it" until the app is restarted. It is the *filled*
+                // kind of button because while the agent is down it is the page's only
+                // available action.
+                //
+                // The body is cut to [NOTICE_LINES] lines: pi's stderr is a process dump
+                // measured at well over a screen, and a notice that grows to the whole page
+                // buries the composer under the report it is making. The first three lines
+                // carry the reason and a stack frame or two, and the rest is the Terminal
+                // tab's job.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { bandCoords = it }
+                        .drawBehind {
+                            val surface = bandSurface
+                            val top = fieldTopPx
+                            if (top > 0f) {
+                                val rampTop = (top - BAND_FADE.toPx()).coerceAtLeast(0f)
+                                if (top > rampTop) {
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0f to surface.copy(alpha = 0f),
+                                            1f to surface,
+                                            startY = rampTop,
+                                            endY = top,
+                                        ),
+                                        topLeft = Offset(0f, rampTop),
+                                        size = Size(size.width, top - rampTop),
+                                    )
+                                }
+                                // The solid foot continues this fill below the column.
                                 drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0f to surface.copy(alpha = 0f),
-                                        1f to surface,
-                                        startY = rampTop,
-                                        endY = top,
-                                    ),
-                                    topLeft = Offset(0f, rampTop),
-                                    size = Size(size.width, top - rampTop),
+                                    color = surface,
+                                    topLeft = Offset(0f, top),
+                                    size = Size(size.width, size.height - top),
                                 )
                             }
-                            // Solid from the field's top edge to the bottom of the band,
-                            // inset included.
-                            drawRect(
-                                color = surface,
-                                topLeft = Offset(0f, top),
-                                size = Size(size.width, size.height - top),
+                        },
+                ) {
+                    // The notices are driven by the **live** flags and drawn from the last value each
+                    // had, so an exit plays over the strip the reader was looking at. Reading the
+                    // nullable straight into the body emptied it on the first frame of the exit, which
+                    // is the same defect a window has when it is composed inside `if (x != null)`.
+                    val failureNow = (agent as? AgentStatus.Failed)?.message
+                    val lastErrorNow = if (failureNow == null) state.lastError else null
+                    val failure = rememberLastPresent(failureNow)
+                    val lastError = rememberLastPresent(lastErrorNow)
+                    val noticeShown = rememberLastPresent(notice)
+                    AnimatedVisibility(
+                        visible = failureNow != null,
+                        enter = disclosureEnter(),
+                        exit = disclosureExit(),
+                        label = "agentFailureNotice",
+                    ) {
+                        failure?.let { reason ->
+                            ChatNotice(
+                                text = noticeLines(reason),
+                                tone = ChatTone.Danger,
+                                icon = MiuixIcons.Info,
+                                action = {
+                                    TextButton(
+                                        text = text.common.retry,
+                                        onClick = { session.restartAgent() },
+                                        // A notice is a strip, not a form: the button sits inside
+                                        // it at the strip's own scale rather than at a button's
+                                        // 40dp minimum, which would make the notice as tall as the
+                                        // field under it. The corner is the kit's, so the 28dp
+                                        // control still belongs to the same shape family as the
+                                        // 40dp buttons around it.
+                                        cornerRadius = PiCorner.radius,
+                                        minHeight = 28.dp,
+                                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        textStyle = MiuixTheme.textStyles.footnote1,
+                                    )
+                                },
                             )
                         }
                     }
-                    // **Before the inset, like the draw.** A modifier declared after
-                    // `bandBottom` sees the *content* node, so the height it published
-                    // was the band's body without the gesture strip — measured, 95 px
-                    // short on the 1080 px emulator. The jump-to-latest button then sat
-                    // 95 px lower than the band's top, its disc half hidden behind the
-                    // chip row, and the transcript's tail padded by 95 px too little.
-                    // Declared here, it spans content and inset together: the toast anchor
-                    // and the jump-to-latest lift still follow the band's real height.
-                    .onSizeChanged {
-                        bandHeightPx = it.height
-                        toasts?.setAnchor(it.height.toFloat())
+                    AnimatedVisibility(
+                        visible = lastErrorNow != null,
+                        enter = disclosureEnter(),
+                        exit = disclosureExit(),
+                        label = "lastErrorNotice",
+                    ) {
+                        lastError?.let { error ->
+                            ChatNotice(
+                                text = noticeLines(error),
+                                tone = ChatTone.Danger,
+                                icon = MiuixIcons.Info,
+                                // Tapping the strip puts it away, which is the behaviour the
+                                // banner this replaced had: a failure that has been read is
+                                // clutter, and a close button on a notice that is itself the
+                                // message would be a second control for one action.
+                                onClick = { session.clearError() },
+                            )
+                        }
                     }
-                    // The drawer is a page of its own while it is out: its search
-                    // field and the rename dialog raise the keyboard over the
-                    // drawer, and the conversation behind it is not being typed
-                    // into. Lifting the composer for that keyboard moves the input
-                    // box under a panel that covers it — the chat page's bottom
-                    // edge would follow a field it does not own. The band keeps the
-                    // navigation strip and ignores the IME until the drawer closes.
-                    .bandBottom(imeInsets, barInsets, liftByIme = !historyOpen)
-                    // The band grows upward from the keyboard, and a six-line edited
-                    // prompt plus the chips and the editing strip was taller than the
-                    // 720×1280 reference screen left between the IME and the header:
-                    // the strip landed at y=74..164 under the header's title and action
-                    // pill, with Cancel clipped to 12 px and untappable. The cap is the
-                    // same top clearance the transcript uses, so the composer cannot
-                    // enter the header's band; a field taller than the room that leaves
-                    // scrolls inside its own frame instead of pushing Cancel off-screen.
-                    .composerTopClearance(headerSpace)
-                    // Inside `bandBottom`, this sees the band's content alone. The
-                    // content height is half of the transcript's tail; the band's foot
-                    // is the other, and it is what the keyboard scroll is measured
-                    // against. A field that grows still asks an end-following list to
-                    // its new end, as before.
-                    .onSizeChanged {
-                        if (bandContentPx != it.height) {
-                            bandContentPx = it.height
-                            if (follow.follows && !listState.isScrollInProgress) {
-                                val count = listState.layoutInfo.totalItemsCount
-                                if (count > 0) listState.requestScrollToItem(0, 0)
+
+                    AnimatedVisibility(
+                        visible = notice != null,
+                        enter = disclosureEnter(),
+                        exit = disclosureExit(),
+                        label = "composerNotice",
+                    ) {
+                        noticeShown?.let { message ->
+                            // The composer's own warnings — an image a text-only model will drop, a
+                            // pick over the cap — are not failures: the accent tone rather than the
+                            // error one, which is what stops a warning and a failure from training
+                            // the eye the same way.
+                            ChatNotice(
+                                text = message,
+                                tone = ChatTone.Accent,
+                                icon = MiuixIcons.Info,
+                                onClick = { draft.notice = null },
+                            )
+                        }
+                    }
+
+                    Composer(
+                        session = session,
+                        onFieldTop = { coords ->
+                            // Keep the last value when the band has not been laid out yet: writing
+                            // 0 would drop the whole background for a frame, which reads as a
+                            // flash under the field.
+                            bandCoords?.let { band ->
+                                fieldTopPx = band.localPositionOf(coords, Offset.Zero).y
                             }
-                        }
-                    },
-            ) {
-            // The notices are driven by the **live** flags and drawn from the last value each
-            // had, so an exit plays over the strip the reader was looking at. Reading the
-            // nullable straight into the body emptied it on the first frame of the exit, which
-            // is the same defect a window has when it is composed inside `if (x != null)`.
-            val failureNow = (agent as? AgentStatus.Failed)?.message
-            val lastErrorNow = if (failureNow == null) state.lastError else null
-            val failure = rememberLastPresent(failureNow)
-            val lastError = rememberLastPresent(lastErrorNow)
-            val noticeShown = rememberLastPresent(notice)
-            AnimatedVisibility(
-                visible = failureNow != null,
-                enter = disclosureEnter(),
-                exit = disclosureExit(),
-                label = "agentFailureNotice",
-            ) {
-                failure?.let { reason ->
-                    ChatNotice(
-                        text = noticeLines(reason),
-                        tone = ChatTone.Danger,
-                        icon = MiuixIcons.Info,
-                        action = {
-                            TextButton(
-                                text = text.common.retry,
-                                onClick = { session.restartAgent() },
-                                // A notice is a strip, not a form: the button sits inside
-                                // it at the strip's own scale rather than at a button's
-                                // 40dp minimum, which would make the notice as tall as the
-                                // field under it. The corner is the kit's, so the 28dp
-                                // control still belongs to the same shape family as the
-                                // 40dp buttons around it.
-                                cornerRadius = PiCorner.radius,
-                                minHeight = 28.dp,
-                                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                textStyle = MiuixTheme.textStyles.footnote1,
-                            )
+                        },
+                        text = text,
+                        draft = draft,
+                        editing = editing,
+                        onCancelEdit = onCancelEdit,
+                        focusRequester = composerFocus,
+                        focusTick = composerFocusTick,
+                        onOpenPictures = onOpenPictures,
+                        isStreaming = state.isStreaming,
+                        // Two flags, because they answer two different questions. The actions
+                        // wait for `Running`: `sendPrompt` is `client?.request(…)` and `client`
+                        // is null until the handshake is done, so a prompt sent during start-up
+                        // is dropped silently — and `onSend` has already cleared the draft by
+                        // then. The *field* does not: typing is local, touches no process, and
+                        // making the user wait 1.9 s (measured: `launching:` to `handshake
+                        // get_state: success`) before they can put their question down is a
+                        // delay with nothing behind it.
+                        enabled = agent is AgentStatus.Running,
+                        inputEnabled = agent is AgentStatus.Running || agent is AgentStatus.Starting,
+                        agent = agent,
+                        facts = composerFacts,
+                        mode = mode,
+                        openSheet = openSheet,
+                        onOpenSheet = onOpenSheet,
+                        onCloseSheet = onCloseSheet,
+                        onRunCommand = onRunCommand,
+                        onPickAttachment = onPickAttachment,
+                        currentWorkspace = currentWorkspace,
+                        onSelectWorkspace = onSelectWorkspace,
+                        onOpenWorkspacePicker = onOpenWorkspacePicker,
+                        onSend = onSend,
+                        onStop = {
+                            // The queue behind the run is cleared with it (see
+                            // `PiAgentSession.abort`), and the text of what was dropped comes
+                            // back here rather than disappearing: a prompt typed while the agent
+                            // was streaming is never answered once it is cleared, and the reader
+                            // is the only one who can decide what to do with it. It goes back
+                            // into the field only when the field is empty — a draft being typed
+                            // is what the reader is looking at, and overwriting it would be a
+                            // second surprise on top of the first.
+                            session.abort { dropped ->
+                                if (draft.input.isBlank()) draft.input = dropped
+                            }
                         },
                     )
                 }
             }
-            AnimatedVisibility(
-                visible = lastErrorNow != null,
-                enter = disclosureEnter(),
-                exit = disclosureExit(),
-                label = "lastErrorNotice",
-            ) {
-                lastError?.let { error ->
-                    ChatNotice(
-                        text = noticeLines(error),
-                        tone = ChatTone.Danger,
-                        icon = MiuixIcons.Info,
-                        // Tapping the strip puts it away, which is the behaviour the
-                        // banner this replaced had: a failure that has been read is
-                        // clutter, and a close button on a notice that is itself the
-                        // message would be a second control for one action.
-                        onClick = { session.clearError() },
-                    )
-                }
-            }
 
-            AnimatedVisibility(
-                visible = notice != null,
-                enter = disclosureEnter(),
-                exit = disclosureExit(),
-                label = "composerNotice",
-            ) {
-                noticeShown?.let { message ->
-                    // The composer's own warnings — an image a text-only model will drop, a
-                    // pick over the cap — are not failures: the accent tone rather than the
-                    // error one, which is what stops a warning and a failure from training
-                    // the eye the same way.
-                    ChatNotice(
-                        text = message,
-                        tone = ChatTone.Accent,
-                        icon = MiuixIcons.Info,
-                        onClick = { draft.notice = null },
-                    )
-                }
+            // The conversation fades out under the bar rather than being cut by it: a hard
+            // edge there is the seam the reference drawing spends the whole top of the screen
+            // hiding. Drawn over the transcript and under the marks, so a row scrolling up
+            // dissolves into the page instead of colliding with a capsule.
+            // The fade belongs to the **status bar's bottom edge**, not to the button row's.
+            //
+            // Its solid part is exactly the status bar's height: the ramp starts at the
+            // clock's line, so the marks float over a dissolving transcript instead of over
+            // an opaque band. The solid part once reached the whole header band to hide the
+            // title's lack of a surface; with the title back to plain type that band is a
+            // grey strip again, and it costs the transcript the first 86dp of the page.
+            val fadeSolidHeight = topInset
+            val fadeHeight = fadeSolidHeight + FADE_TAIL
+            val fadeSolid = if (fadeHeight > 0.dp) fadeSolidHeight / fadeHeight else 0f
+            val ramp = 1f - fadeSolid
+            val fadeSurface = MiuixTheme.colorScheme.surface
+            // Remembered: the page recomposes per streamed token, and the gradient is
+            // the same Brush for the same surface colour and two ratios until the theme
+            // or the top inset changes. It used to be rebuilt every pass.
+            val fadeBrush = remember(fadeSurface, fadeSolid, ramp) {
+                Brush.verticalGradient(
+                    0f to fadeSurface,
+                    fadeSolid to fadeSurface,
+                    fadeSolid + ramp * 0.45f to fadeSurface.copy(alpha = 0.62f),
+                    fadeSolid + ramp * 0.8f to fadeSurface.copy(alpha = 0.26f),
+                    1f to Color.Transparent,
+                )
             }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(fadeHeight)
+                    .background(fadeBrush),
+            )
 
-            Composer(
-                session = session,
-                onFieldTop = { coords ->
-                    // Keep the last value when the band has not been laid out yet: writing
-                    // 0 would drop the whole background for a frame, which reads as a
-                    // flash under the field.
-                    bandCoords?.let { band ->
-                        fieldTopPx = band.localPositionOf(coords, Offset.Zero).y
-                    }
-                },
+            ChatHeader(
+                title = if (mode == AgentMode.WORK) text.settings.modeWork else text.settings.modeChat,
+                onOpenSessions = onOpenSessions,
+                onOpenTerminal = onOpenTerminal,
+                onOpenFiles = onOpenFiles,
+                onNewSession = onNewSession,
                 text = text,
-                draft = draft,
-                editing = editing,
-                onCancelEdit = onCancelEdit,
-                focusRequester = composerFocus,
-                focusTick = composerFocusTick,
-                onOpenPictures = onOpenPictures,
-                isStreaming = state.isStreaming,
-                // Two flags, because they answer two different questions. The actions
-                // wait for `Running`: `sendPrompt` is `client?.request(…)` and `client`
-                // is null until the handshake is done, so a prompt sent during start-up
-                // is dropped silently — and `onSend` has already cleared the draft by
-                // then. The *field* does not: typing is local, touches no process, and
-                // making the user wait 1.9 s (measured: `launching:` to `handshake
-                // get_state: success`) before they can put their question down is a
-                // delay with nothing behind it.
-                enabled = agent is AgentStatus.Running,
-                inputEnabled = agent is AgentStatus.Running || agent is AgentStatus.Starting,
-                agent = agent,
-                facts = composerFacts,
-                mode = mode,
-                openSheet = openSheet,
-                onOpenSheet = onOpenSheet,
-                onCloseSheet = onCloseSheet,
-                onRunCommand = onRunCommand,
-                onPickAttachment = onPickAttachment,
-                currentWorkspace = currentWorkspace,
-                onSelectWorkspace = onSelectWorkspace,
-                onOpenWorkspacePicker = onOpenWorkspacePicker,
-                onSend = onSend,
-                onStop = {
-                    // The queue behind the run is cleared with it (see
-                    // `PiAgentSession.abort`), and the text of what was dropped comes
-                    // back here rather than disappearing: a prompt typed while the agent
-                    // was streaming is never answered once it is cleared, and the reader
-                    // is the only one who can decide what to do with it. It goes back
-                    // into the field only when the field is empty — a draft being typed
-                    // is what the reader is looking at, and overwriting it would be a
-                    // second surprise on top of the first.
-                    session.abort { dropped ->
-                        if (draft.input.isBlank()) draft.input = dropped
-                    }
-                },
+                modifier = Modifier.align(Alignment.TopCenter),
             )
-            }
-        }
 
-        // The conversation fades out under the bar rather than being cut by it: a hard
-        // edge there is the seam the reference drawing spends the whole top of the screen
-        // hiding. Drawn over the transcript and under the marks, so a row scrolling up
-        // dissolves into the page instead of colliding with a capsule.
-        // The fade belongs to the **status bar's bottom edge**, not to the button row's.
-        //
-        // Its solid part is exactly the status bar's height: the ramp starts at the
-        // clock's line, so the marks float over a dissolving transcript instead of over
-        // an opaque band. The solid part once reached the whole header band to hide the
-        // title's lack of a surface; with the title back to plain type that band is a
-        // grey strip again, and it costs the transcript the first 86dp of the page.
-        val fadeSolidHeight = topInset
-        val fadeHeight = fadeSolidHeight + FADE_TAIL
-        val fadeSolid = if (fadeHeight > 0.dp) fadeSolidHeight / fadeHeight else 0f
-        val ramp = 1f - fadeSolid
-        val fadeSurface = MiuixTheme.colorScheme.surface
-        // Remembered: the page recomposes per streamed token, and the gradient is
-        // the same Brush for the same surface colour and two ratios until the theme
-        // or the top inset changes. It used to be rebuilt every pass.
-        val fadeBrush = remember(fadeSurface, fadeSolid, ramp) {
-            Brush.verticalGradient(
-                0f to fadeSurface,
-                fadeSolid to fadeSurface,
-                fadeSolid + ramp * 0.45f to fadeSurface.copy(alpha = 0.62f),
-                fadeSolid + ramp * 0.8f to fadeSurface.copy(alpha = 0.26f),
-                1f to Color.Transparent,
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(fadeHeight)
-                .background(fadeBrush),
-        )
-
-        ChatHeader(
-            title = if (mode == AgentMode.WORK) text.settings.modeWork else text.settings.modeChat,
-            onOpenSessions = onOpenSessions,
-            onOpenTerminal = onOpenTerminal,
-            onOpenFiles = onOpenFiles,
-            onNewSession = onNewSession,
-            text = text,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-
-        // The message menu: the rows the transcript's long press offers, at the point the
-        // finger went down. It is registered here rather than inside the card because the
-        // page's popup host draws the panel — outside the transcript's recorded layer and
-        // measured against the window — so a card the list recycles while the menu is open
-        // no longer takes its menu with it.
-        val menuSubject = rememberLastPresent(menuFor)
-        if (menuSubject != null) {
-            PiPopupMenu(
-                show = menuFor != null,
-                onDismissRequest = { menuFor = null },
-                anchor = menuAnchor,
-            ) {
-                messageMenuItems(
-                    target = menuSubject.target,
-                    prompt = menuSubject.prompt,
-                    promptOrdinal = menuSubject.promptOrdinal,
-                    streaming = state.isStreaming,
-                    text = text,
-                    session = session,
-                    workspace = currentWorkspace,
-                    clipboard = messageClipboard,
-                    scope = rootScope,
-                    toasts = messageToasts,
-                    onDismiss = { menuFor = null },
-                    onSelectSource = { sourceFor = it },
-                    onEdit = { prompt, ordinal ->
-                        menuFor = null
-                        onBeginEdit(EditTarget(prompt, ordinal))
-                    },
-                    onRegenerate = { prompt, ordinal ->
-                        menuFor = null
-                        forkAndSend(
-                            appContext = appContext,
-                            scope = rootScope,
-                            session = session,
-                            workspace = currentWorkspace,
-                            point = ForkPoint.BeforePrompt(ordinal),
-                            text = prompt.text,
-                            imageKeys = prompt.imageKeys,
-                            toasts = messageToasts,
-                            failed = text.chat.forkFailed,
+            // The message menu: the rows the transcript's long press offers, at the point the
+            // finger went down. It is registered here rather than inside the card because the
+            // page's popup host draws the panel — outside the transcript's recorded layer and
+            // measured against the window — so a card the list recycles while the menu is open
+            // no longer takes its menu with it.
+            val menuSubject = rememberLastPresent(menuFor)
+            if (menuSubject != null) {
+                PiPopupMenu(
+                    show = menuFor != null,
+                    onDismissRequest = { menuFor = null },
+                    anchor = menuAnchor,
+                ) {
+                    messageMenuItems(
+                        target = menuSubject.target,
+                        prompt = menuSubject.prompt,
+                        promptOrdinal = menuSubject.promptOrdinal,
+                        streaming = state.isStreaming,
+                        text = text,
+                        session = session,
+                        workspace = currentWorkspace,
+                        clipboard = messageClipboard,
+                        scope = rootScope,
+                        toasts = messageToasts,
+                        onDismiss = { menuFor = null },
+                        onSelectSource = { sourceFor = it },
+                        onEdit = { prompt, ordinal ->
+                            menuFor = null
+                            onBeginEdit(EditTarget(prompt, ordinal))
+                        },
+                        onRegenerate = { prompt, ordinal ->
+                            menuFor = null
+                            forkAndSend(
+                                appContext = appContext,
+                                scope = rootScope,
+                                session = session,
+                                workspace = currentWorkspace,
+                                point = ForkPoint.BeforePrompt(ordinal),
+                                text = prompt.text,
+                                imageKeys = prompt.imageKeys,
+                                toasts = messageToasts,
+                                failed = text.chat.forkFailed,
+                            )
+                        },
+                    ).forEach { action ->
+                        PiMenuRow(
+                            title = action.title,
+                            startAction = action.leading,
+                            onClick = action.onClick,
                         )
-                    },
-                ).forEach { action ->
-                    PiMenuRow(
-                        title = action.title,
-                        startAction = action.leading,
-                        onClick = action.onClick,
-                    )
+                    }
                 }
             }
-        }
         }
 
         // The Markdown source of the message, in a sheet of its own: what the reader asked
@@ -2744,77 +2523,31 @@ private fun ChatPage(
 /**
  * How long the end may stay off screen before the jump-to-latest control is offered.
  *
- * Longer than the frame on which a follow request lands, so a growing answer or an
- * expanding disclosure never flashes the control while the follow is still chasing.
+ * A very short nudge that has already returned to the tail needs no control.
  */
 private const val JUMP_TO_LATEST_REVEAL_MILLIS = 100L
 
 /**
  * The jump-to-latest control, in a composition scope of its own.
  *
- * The control appears whenever the end of the transcript is not on screen — the
- * position decides, and nothing else. It used to require `!follow.follows` as well,
- * which hid it exactly when the reader needed it: the follow rule can be on while the
- * viewport is still short of the tail — a follow that landed short, an answer that grew
- * after the last snap, an interrupted animation — and the button vanished with no way
- * back to the bottom. `canScrollForward` is the honest test of "not at the bottom": it
- * is false precisely when the viewport shows the end of the content.
- *
- * **Gated on the list existing**, and that is not a formality. `canScrollForward` is a
- * reading of the last *measurement* of a `LazyColumn`, and the transcript does not draw
- * one over an empty conversation — so the value freezes at whatever the previous
- * conversation left behind. That is the report "点了新建对话，回到底部的按钮不会消失，
- * 点击也没反应": an empty conversation inherited a scrollable position from the long one
- * before it, and the control was both visible and pointed at a list that was not
- * composed. Nothing is scrollable about nothing, so there is nothing for the control to
- * be.
- *
- * **A chase lag is not the reader leaving the tail.** It observes
- * [LazyListState.canScrollForward] in a `snapshotFlow` rather than reading it in
- * composition, and offers the control only after the flag has stayed true for
- * [JUMP_TO_LATEST_REVEAL_MILLIS]. While the transcript follows its tail, a height
- * animation — opening reasoning, a tool panel or a turn's steps — grows the content
- * before the follow's end request lands, so `canScrollForward` is true for a frame at a
- * time throughout the animation. Read straight in composition and fed to
- * `AnimatedVisibility`, that flag recomposed the page and flipped the control's
- * enter/exit on every animation frame: at 10× slow motion, opening a 570-character
- * reasoning block while following measured 2.86 `Compose:recompose` scopes per frame
- * against 1.00 with the follow off. The debounce keeps a chase from flashing the
- * control, while a tail that stays out of reach — a stalled follow, an interrupted
- * animation, a reader who scrolled away — still offers it.
+ * An empty or loading page has no new measurement. Do not offer a jump based
+ * on the retained position before the cards have arrived (§7.3).
  */
 @Composable
 private fun JumpToLatestControl(
-    listState: LazyListState,
-    itemCount: Int,
+    listState: TranscriptScrollState,
     hasCards: Boolean,
-    follow: FollowTailController,
-    programmatic: MutableState<Boolean>,
     label: String,
-    /**
-     * The band's measured height in pixels, as a reader rather than a value.
-     *
-     * The band's `onSizeChanged` includes the keyboard's live inset, so this moves on
-     * every step of the keyboard animation. Passed as an `Int` it was read in the
-     * page's composition and invalidated the whole chat page per frame — the same
-     * shape as the `canScrollForward` read that `JumpToLatestControl` already moved
-     * into a `snapshotFlow`. Read inside `Modifier.offset`'s layout lambda, an inset
-     * step re-places this control only.
-     */
-    bandHeightPx: () -> Int,
-    modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    var revealed by remember { mutableStateOf(false) }
-    // `collectLatest` cancels the pending reveal on the frame the flag drops back to
-    // false, which is what makes a one-frame chase lag invisible here.
+    var revealed by remember(listState) { mutableStateOf(false) }
     LaunchedEffect(listState, hasCards) {
         if (!hasCards) {
             revealed = false
             return@LaunchedEffect
         }
-        snapshotFlow { listState.canScrollBackward }.collectLatest { hasOlderAbove ->
-            if (!hasOlderAbove) {
+        snapshotFlow { listState.hasNewer }.collectLatest { awayFromTail ->
+            if (!awayFromTail) {
                 revealed = false
             } else {
                 delay(JUMP_TO_LATEST_REVEAL_MILLIS)
@@ -2824,7 +2557,6 @@ private fun JumpToLatestControl(
     }
     AnimatedVisibility(
         visible = hasCards && revealed,
-        modifier = modifier,
         enter = fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)) +
             scaleIn(
                 initialScale = 0.8f,
@@ -2838,42 +2570,14 @@ private fun JumpToLatestControl(
         label = "jumpToLatest",
     ) {
         GlassIconButton(
-            onClick = {
-                // The flag is raised *before* the follow flips, so the
-                // follow effect cannot slip a snap in between: on the
-                // composition that follows this write the follow is on and
-                // this is already true, and the effect stands aside for the
-                // animation that is about to run.
-                programmatic.value = true
-                follow.enable()
-                scope.launch {
-                    try {
-                        listState.scrollToEnd(itemCount = itemCount, animate = true)
-                    } finally {
-                        programmatic.value = false
-                    }
-                }
-            },
+            onClick = { scope.launch { listState.showLatest(animate = true) } },
             backdrop = LocalPiBackdrop.current,
             material = PiGlass.material(),
             size = 40.dp,
             // No shadow: the 40dp disc is a glass button over the transcript,
             // and the bar's 64-unit shadow would halo it.
             shadow = null,
-            modifier = Modifier
-                // Clear of the transcript's own gutter, and of the scrollbar
-                // the platform draws in the last few dp of the window: the
-                // button is drawn over the list, so it has to sit inside the
-                // list's content margin rather than on the edge itself.
-                //
-                // Inside the list's own box, which the composer's band no
-                // longer overlaps: the 10dp is the gutter's own figure and
-                // not a clearance from a floating panel.
-                .padding(end = 10.dp, bottom = 10.dp)
-                // The band's measured height, read here in the layout phase: a
-                // keyboard inset step then moves this disc without recomposing
-                // the chat page.
-                .offset { IntOffset(0, -bandHeightPx()) },
+            modifier = Modifier.padding(end = 10.dp, bottom = 10.dp),
         ) {
             Icon(
                 // An arrow, not the chevron the disclosure controls use:
@@ -3413,7 +3117,7 @@ internal fun turnOfRow(row: TranscriptRow): Int = when (row) {
  * A card's rows are recomputed on every streamed token, and the *first* row of a
  * running turn changes as its steps arrive: the assistant row that carried nothing
  * but a tool call is dropped by [drawsNothing] until it has text, so a card keyed
- * by its first row would change identity once per step — which a `LazyColumn` reads
+ * by its first row would change identity once per step — which a `LazyLayout` reads
  * as a different item, disposing and rebuilding the state the reader had opened
  * inside it. The turn's own index is stable for the whole life of the turn, so the
  * key is derived from that wherever there is one.
@@ -4320,140 +4024,98 @@ half4 main(float2 fragCoord) {
 """
 
 /**
- * The composer band's bottom inset. The surface that fills it is the band's own
- * background (see `ChatPage`), which spans this padding as well as the content.
- *
- * **One air, not two.** The band adds [BAND_AIR] above whichever edge is lowest — the
- * keyboard, the navigation strip, or the inset the root consumed before handing the page
- * its rectangle — and the same number on both edges. The first design had a smaller air
- * above a keyboard (10dp) than above the gesture strip (15dp), and the difference was a
- * hop at the end of every close: the band followed the keyboard's inset to zero and then
- * moved another 5dp as the air changed. The height is derived from the window's *safe*
- * edge rather than from any layout above it, so the number the band is drawn at and the
- * number the transcript's tail reserves are one measurement.
- *
- * Both inset heights are read **in the measure pass**: a window in `adjustResize` mode
- * reports no bottom inset at all, so in that mode the air *is* the whole gap.
- *
- * The declaration order at the call site is load-bearing: `onSizeChanged` must sit
- * *outside* this modifier to see the padding it adds. Inside, it publishes the content's
- * height, and the page pads its transcript's tail and lifts the jump-to-latest control by
- * that number — measured, 95 px of under-count at this density, which put the disc behind
- * the chip row. See §7.1.
+ * One measurement of the window, in pixels. The history drawer owns its own IME;
+ * the page behind it still clears the navigation strip. Never offer a negative
+ * height to a wrapping field, even in a split window shorter than the keyboard.
  */
-private fun Modifier.bandBottom(
-    ime: WindowInsets,
-    bars: WindowInsets,
-    /**
-     * Whether the IME's inset moves the band.
-     *
-     * False while the conversation drawer is out: its search field and its rename
-     * dialog raise the keyboard over the drawer, which covers the conversation, so
-     * the composer is not the field being typed into and must stay at the panel's
-     * bottom edge instead of following an inset it did not cause.
-     */
-    liftByIme: Boolean = true,
-): Modifier = layout { measurable, constraints ->
-    val applied = bandInset(ime, bars, liftByIme)
-        .let { if (constraints.hasBoundedHeight) it.coerceAtMost(constraints.maxHeight) else 0 }
-    val inner = if (applied > 0) {
-        constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight - applied)
-    } else {
-        constraints
-    }
-    val placeable = measurable.measure(inner)
-    layout(placeable.width, placeable.height + applied) {
-        placeable.placeRelative(0, 0)
-    }
-}
-
-/**
- * Bounds the composer's content to the page height left below [clearance].
- *
- * The band is bottom-aligned and grows upward as the field wraps, so its height is
- * its content's and nothing in `bandBottom` stops it from reaching the header. This
- * modifier shrinks only the *available* height it hands inward (the platform's own
- * constraint, minus the header's clearance); it reports the child's real measured
- * height, not the clearance, so the transcript's tail padding and the jump-to-latest
- * lift still count the band alone. With room to spare the composer is placed exactly
- * as before — the clearance costs no blank space above it.
- */
-private fun Modifier.composerTopClearance(clearance: Dp): Modifier = layout { measurable, constraints ->
-    val clear = clearance.roundToPx().coerceAtLeast(0)
-    val bounded = if (constraints.hasBoundedHeight) {
-        (constraints.maxHeight - clear).coerceAtLeast(0)
-    } else {
-        constraints.maxHeight
-    }
-    val inner = constraints.copy(
-        minHeight = constraints.minHeight.coerceAtMost(bounded),
-        maxHeight = bounded,
-    )
-    val placeable = measurable.measure(inner)
-    layout(placeable.width, placeable.height) {
-        placeable.placeRelative(0, 0)
-    }
-}
-
-/**
- * The band's bottom inset in px, for a measure or a draw.
- *
- * **One air, not two.** The band used to add 10dp above a keyboard and 15dp above the
- * gesture strip, so a close ended with a 5dp hop after the last inset step — on a phone
- * whose keyboard animation is short that reads as the field jumping on its own. The air is
- * the same on both edges now, and the only thing that changes during a close is the inset
- * itself, which falls in one direction and never turns back.
- */
-private fun Density.bandInset(
-    ime: WindowInsets,
-    bars: WindowInsets,
-    liftByIme: Boolean = true,
-): Int = maxOf(if (liftByIme) ime.getBottom(this) else 0, bars.getBottom(this)) +
-    BAND_AIR.roundToPx()
-
-/**
- * The composer band's foot in pixels, excluding the notice and composer content above it.
- *
- * The transcript's bottom padding and the band's foot both use this one answer, so the
- * keyboard's inset meets the gesture strip the same way in both places.
- */
-internal fun composerFootPx(imePx: Int, barsPx: Int, airPx: Int): Int =
-    maxOf(imePx, barsPx) + airPx
-
-/**
- * How far the reverse-laid transcript viewport moves up with the keyboard.
- *
- * The composer's foot is `max(ime, bars) + air`. With the keyboard at rest that is
- * `bars + air`; while it rises the extra distance is exactly `ime - bars`, and a
- * keyboard shorter than the navigation strip contributes nothing. This is read in
- * placement, from the same live inset the composer's own `bandBottom` reads, so both
- * have one clock and one rounding. No target inset, scroll delta or padding rewrite
- * is involved: the list keeps its resting viewport height and tail padding.
- */
-internal fun transcriptKeyboardLiftPx(imePx: Int, barsPx: Int, liftByIme: Boolean = true): Int =
-    if (liftByIme) (imePx - barsPx).coerceAtLeast(0) else 0
-
-/**
- * Moves the whole transcript viewport with the keyboard in the placement pass.
- *
- * The list is reverse-laid, so its tail is anchored to the bottom content padding
- * (`bandContent + restFoot + tail`) and the top of the viewport can be translated
- * upward without losing any rows: the part that leaves below the window is already
- * behind the composer band. `offset` changes placement only, so the unchanged
- * constraints keep every LazyColumn row measured and composed once per data change;
- * reading [WindowInsets] in this lambda keeps IME frames out of composition.
- */
-private fun Modifier.transcriptKeyboardLift(
-    ime: WindowInsets,
-    bars: WindowInsets,
+internal class ChatViewportEdges(
+    private val height: Int,
+    header: Int,
+    ime: Int,
+    bars: Int,
+    air: Int,
     liftByIme: Boolean,
-): Modifier = offset {
-    val lift = transcriptKeyboardLiftPx(
-        imePx = ime.getBottom(this),
-        barsPx = bars.getBottom(this),
-        liftByIme = liftByIme,
+) {
+    val foot = (maxOf(if (liftByIme) ime else 0, bars) + air).coerceAtMost(height)
+    val composerBottom = height - foot
+    val maxComposerHeight = (composerBottom - header).coerceAtLeast(0)
+
+    fun place(composerHeight: Int, tailSpace: Int, hasCards: Boolean) = ChatPlacement(
+        composerTop = composerBottom - composerHeight,
+        // Rows can scroll behind the chips and fade, but never behind the IME.
+        // There is no list to lift on an empty or loading page.
+        transcriptHeight = if (hasCards) composerBottom else height,
+        tailPadding = composerHeight + tailSpace,
     )
-    IntOffset(0, -lift)
+}
+
+internal data class ChatPlacement(val composerTop: Int, val transcriptHeight: Int, val tailPadding: Int)
+
+private enum class ChatSlot { Composer, Transcript, Jump, Foot }
+
+/**
+ * Resolve the keyboard once and place the transcript, jump button and composer
+ * from the same measured edge. The window above the foot is the real scroll
+ * range: translating a full-window list stranded its first prompt under the bar.
+ * Subcompose the body with the measured field height, not an onSizeChanged or
+ * snapshot write: both could leave the tail one line (38 px) behind a wrap.
+ * Only the constraints change on a pure IME step, not the padding (§7.1).
+ */
+@Composable
+private fun ChatViewport(
+    headerSpace: Dp,
+    hasCards: Boolean,
+    liftByIme: Boolean,
+    bandSurface: Color,
+    toasts: PiToast?,
+    modifier: Modifier,
+    jump: @Composable () -> Unit,
+    transcript: @Composable (PaddingValues) -> Unit,
+    composer: @Composable () -> Unit,
+) {
+    val ime = WindowInsets.ime
+    val bars = WindowInsets.navigationBars
+    SubcomposeLayout(modifier) { constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val edges = ChatViewportEdges(
+            height = height,
+            header = headerSpace.roundToPx(),
+            ime = ime.getBottom(this),
+            bars = bars.getBottom(this),
+            air = BAND_AIR.roundToPx(),
+            liftByIme = liftByIme,
+        )
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val field = subcompose(ChatSlot.Composer, composer).single()
+            .measure(loose.copy(maxHeight = edges.maxComposerHeight))
+        val placement = edges.place(field.height, TRANSCRIPT_TAIL_SPACE.roundToPx(), hasCards)
+        val pageHeight = placement.transcriptHeight
+        val tail = placement.tailPadding.toDp()
+        val page = subcompose(ChatSlot.Transcript) {
+            transcript(
+                PaddingValues(
+                    start = TRANSCRIPT_GUTTER,
+                    end = TRANSCRIPT_GUTTER,
+                    top = headerSpace + 10.dp,
+                    bottom = tail,
+                ),
+            )
+        }.single().measure(constraints.copy(minHeight = pageHeight, maxHeight = pageHeight))
+        // AnimatedVisibility emits no node while hidden. Keep its slot outside
+        // the transcript's recording, like every other glass consumer.
+        val button = subcompose(ChatSlot.Jump, jump).singleOrNull()?.measure(loose)
+        val foot = subcompose(ChatSlot.Foot) { Spacer(Modifier.background(bandSurface)) }
+            .single().measure(constraints.copy(minHeight = edges.foot, maxHeight = edges.foot))
+        layout(width, height) {
+            val top = placement.composerTop
+            page.placeRelative(0, 0)
+            button?.placeRelative(width - button.width, top - button.height)
+            field.placeRelative((width - field.width) / 2, top)
+            foot.placeRelative(0, edges.composerBottom)
+            toasts?.setAnchor((height - top).toFloat())
+        }
+    }
 }
 
 /**
@@ -5278,7 +4940,7 @@ private fun AssistantBlock(
     /** Whether a step's reasoning opens while the model is thinking and folds when it ends. */
     thinkingAutoExpand: Boolean = false,
 ) {
-    // `rememberSaveable`: a `LazyColumn` disposes the rows that scroll out of its
+    // `rememberSaveable`: a `LazyLayout` disposes the rows that scroll out of its
     // viewport, so a plain `remember` lost the opened reasoning block — the reader
     // scrolled down, came back, and the block they had opened was folded again.
     // Lazy items are wrapped in a `SaveableStateProvider` keyed by the item's own
@@ -5392,7 +5054,7 @@ private fun AssistantBlock(
         }
 
         if (item.text.isNotBlank()) {
-            MarkdownText(item.text, streaming = item.isStreaming)
+            MarkdownText(item.text, modifier = Modifier.answerTextTop(), streaming = item.isStreaming)
         }
 
         if (item.status == ReplyStatus.Error) {
@@ -5512,10 +5174,9 @@ private val COMPOSER_FIELD_INSET = DpSize(14.dp, 14.dp)
  * four controls, so the row a thumb reaches is inside the box the text is typed in.
  * They are grouped by what they do rather than by which side had room: the two that put
  * something into the message at the start edge, the reading and the send at the end.
- * The field grows *upward* out of the row rather than pushing it down the screen. The keyboard
- * gap under the frame is the composer's own (the `Spacer` at the end of the band, read in
- * the layout phase): the band continues under
- * it, so the composer floats clear of the keyboard instead of sitting on it.
+ * The field grows *upward* out of the row rather than pushing it down the screen.
+ * [ChatViewport] measures the keyboard gap separately and continues the band's
+ * solid fill through it.
  */
 @Composable
 private fun Composer(
@@ -5663,53 +5324,8 @@ private fun Composer(
         }
     }
 
-    // The air the composer's frame leaves above the keyboard, and the two corrections in
-    // how it is measured.
-    //
-    // The root's `imePadding` ends the page exactly at the keyboard's top edge, so
-    // without a gap the frame — the page's last object — would be drawn against the
-    // keyboard with both of its bottom corners on that edge, and a field that is part of
-    // a keyboard looks like one.
-    //
-    // **Read at the composer, in the layout phase, and not in composition.** The value
-    // is the same either way; what differs is *which* frame of the keyboard's animation
-    // pays for it. Read in composition — which is what this was, and before that a
-    // composition local above the scaffold — every step of the platform's inset report
-    // recomposed this whole card: the field, the chip row, four icon buttons and the
-    // send disc, ten-odd times per open or close. Recorded on the emulator with that
-    // read still in composition, the band was a full 10dp above its resting place on the
-    // last frame the keyboard was visible and stayed there for the recorder's next
-    // frame — the beat at the end of a close that reads as the input box sliding down
-    // slowly. A layout-phase read invalidates the layout and nothing else, so the band is
-    // placed on every frame the platform reports instead of on every frame a
-    // recomposition happens to complete; the same close then has it within 3dp of its
-    // rest on the frame the keyboard goes and at rest one frame later. `imePadding` is a
-    // layout-phase read at the root for the same reason.
-    //
-    // The emulator is draw-bound (`gfxinfo` reports a 44–69 ms median frame for the whole
-    // animation, before and after), so its frame *times* do not settle a question about
-    // one card's work; the position of the band on each frame does.
-    //
-    // The band's own foot is resolved in the layout pass by `bandBottom`
-    // (`WindowInsets.ime` ∪ `WindowInsets.navigationBars`), and the root's `imePadding`
-    // keeps the page above it in step. The inset is read there rather than here, so a
-    // keyboard close moves the band without recomposing this subtree.
-
-
-    // Measured here, read in the band's own draw: the field block's height is what puts
-    // the solid part of the background exactly at the frame's top edge, without a second
-    // layout pass and without the ramp being painted over the chip row.
-    // The band: full bleed over the transcript, and **not a surface of its own**.
-    //
-    // The chips float on the page with nothing behind them — the conversation stays at
-    // full contrast until it reaches the field — and the fade that hides it starts at the
-    // field's own top edge, which is where the reference draws it. That is why the
-    // gradient is on the field's wrapper below rather than on this box.
-    //
-    // The gesture strip's inset is the band's own, and it is resolved in *layout*: the
-    // strip minus whatever the keyboard has already taken. Two inset reads in composition
-    // — `isImeVisible` and a conditional padding — were what made a keyboard close
-    // recompose this subtree on every step of its animation.
+    // ChatViewport owns the keyboard inset. Only the draw needs the field's top
+    // inside the band, so the chips float over the fade rather than under it.
     Box(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
             // "Modify message" is a state of the composer, not a dialog: a quiet strip
@@ -6753,84 +6369,6 @@ private const val REASONING_REVEAL_MILLIS = 240L
  * answer from the composer's edge, so the two do not touch.
  */
 private val TRANSCRIPT_TAIL_SPACE = 26.dp
-
-/** Follow the measured end, including layout changes that arrive after the last token. */
-@Composable
-private fun FollowTranscriptEnd(
-    listState: LazyListState,
-    follow: FollowTailController,
-    programmatic: State<Boolean>,
-    hasMessages: Boolean,
-) {
-    LaunchedEffect(listState, follow, programmatic, hasMessages) {
-        if (!hasMessages) return@LaunchedEffect
-        snapshotFlow {
-            val info = listState.layoutInfo
-            if (follow.follows && !programmatic.value && !listState.isScrollInProgress) {
-                // The reverse list's tail is index 0. Item count and visible heights
-                // change when a message arrives or an answer grows; the keyboard moves
-                // the viewport's placement, so it changes neither reading.
-                info.totalItemsCount to info.visibleItemsInfo.sumOf { it.size }
-            } else {
-                null
-            }
-        }.collect { signature ->
-            val info = listState.layoutInfo
-            if (signature != null && info.totalItemsCount > 0 &&
-                follow.follows && !programmatic.value && !listState.isScrollInProgress &&
-                listState.canScrollBackward
-            ) {
-                listState.requestScrollToItem(0, 0)
-            }
-        }
-    }
-}
-
-/** How long the list must rest at its bottom before following resumes on its own. */
-private const val FOLLOW_RESUME_MILLIS = 120L
-
-/**
- * Resumes following when the list has come to rest at its bottom again.
- *
- * Tapping a disclosure pauses the follow ([FollowTailController.stop]) so the panel
- * opens from the control rather than dragging the transcript through a scroll on
- * every animation frame. Collapsing it back, or opening something that still fits the
- * viewport, leaves the transcript at its bottom; after the layout has been quiet for
- * [FOLLOW_RESUME_MILLIS] the follow is put back so the next streamed token chases the
- * tail again. An expansion that leaves content below the fold does not qualify until
- * the reader scrolls to the bottom or asks for it, so the panel stays where it was
- * opened.
- */
-@Composable
-private fun ResumeFollowAtBottom(
-    listState: LazyListState,
-    follow: FollowTailController,
-    programmatic: State<Boolean>,
-    hasMessages: Boolean,
-) {
-    LaunchedEffect(listState, follow, programmatic, hasMessages) {
-        if (!hasMessages) return@LaunchedEffect
-        snapshotFlow {
-            val info = listState.layoutInfo
-            val atRestAtBottom = !follow.follows && !programmatic.value &&
-                !listState.isScrollInProgress && !listState.canScrollBackward
-            if (atRestAtBottom) {
-                info.totalItemsCount to info.visibleItemsInfo.sumOf { it.size }
-            } else {
-                null
-            }
-        }.collectLatest { signature ->
-            if (signature != null) {
-                delay(FOLLOW_RESUME_MILLIS)
-                if (!follow.follows && !programmatic.value &&
-                    !listState.isScrollInProgress && !listState.canScrollBackward
-                ) {
-                    follow.enable()
-                }
-            }
-        }
-    }
-}
 
 /**
  * How full the context window is, as the number the ring draws and its tooltip states.

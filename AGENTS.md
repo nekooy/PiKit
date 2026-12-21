@@ -79,7 +79,7 @@ the change that fixes it, or it outgrows being read.
 
 ```bash
 python tools/build-apks.py                   # tests + all four APKs, one command
-./gradlew :app:testX64DebugUnitTest          # 782 tests, fast, no device
+./gradlew :app:testX64DebugUnitTest          # 813 tests, fast, no device
 ./gradlew :app:compileX64DebugKotlin         # quick check for a Kotlin-only change
 python tools/build-runtime-image.py --all    # the image alone, without an APK
 ```
@@ -302,11 +302,18 @@ and it refuses any path outside the app's private data directory. Do not add
 
 **No vertically scrollable component may be measured with an unbounded height.**
 `MarkdownText` is a plain `Column`, and it has to stay one: a transcript item is
-measured with an infinite main-axis constraint by the outer `LazyColumn`, so a lazy
+measured with an infinite main-axis constraint by the outer `TranscriptLayout`, so a lazy
 list inside a reply throws
 `IllegalStateException: Vertically scrollable component was measured with an infinity
 maximum height constraints`. Making the container lazy again — tempting for a
 300-block reply — is still the crash.
+
+**A keyboard frame is not a scroll event.** `ChatViewport` measures the band and
+`TranscriptLayout` places cards against that edge in the same pass (§7.1, §7.3).
+Do not chase the IME, a wrap or a streamed token with scroll requests. Check a
+line against a chip *during* a reversal, not just at the ends, and pause within
+one growing answer through its completion: the inserted summary moves the prose
+even if the outer card is stationary.
 
 **A formula is typeset by JLaTeXMath, and its line box has to be built around it.** The renderer is
 `ru.noties:jlatexmath-android` (`MathCache.kt`'s `typeset`), and the vertical placement is the

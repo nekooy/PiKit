@@ -1,12 +1,13 @@
 package pi.kit.mob.ui
 
-import org.junit.Assert.assertEquals
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import pi.kit.mob.ui.chat.FollowScrollEvent
 import pi.kit.mob.ui.chat.FollowTailState
 import pi.kit.mob.ui.chat.FollowTailController
+import pi.kit.mob.ui.chat.TranscriptScrollState
 
 /**
  * The rule that decides whether the transcript chases a running answer.
@@ -31,12 +32,11 @@ import pi.kit.mob.ui.chat.FollowTailController
  */
 class FollowTailTest {
 
-    /** One reading of the scroll state: scrolling? at the bottom? ours? */
+    /** Only actual input goes through the follow reducer. */
     private fun event(
         scrolling: Boolean = false,
         atBottom: Boolean = true,
-        programmatic: Boolean = false,
-    ) = FollowScrollEvent(scrolling, atBottom, programmatic)
+    ) = FollowScrollEvent(scrolling, atBottom)
 
     private fun FollowTailState.feed(vararg events: FollowScrollEvent): FollowTailState =
         events.fold(this) { state, next -> state.onScroll(next) }
@@ -146,40 +146,31 @@ class FollowTailTest {
     }
 
     @Test
-    fun `our own scroll is never read as the reader leaving`() {
-        // `scrollToItem` sets `isScrollInProgress` exactly as a drag does. Without
-        // the programmatic flag every follow would turn itself off on its own
-        // first frame, which reads as "it followed once and then gave up".
-        val state = FollowTailState().feed(
-            event(scrolling = true, atBottom = true, programmatic = true),
-            event(scrolling = false, atBottom = true, programmatic = false),
-        )
-        assertTrue(state.follows)
+    fun `sending from history explicitly returns to follow even before layout`() = runBlocking {
+        val state = TranscriptScrollState()
+        state.follow.stop()
+        state.showLatest(animate = false)
+        assertTrue(state.follow.follows)
     }
 
     @Test
-    fun `our own scrolling does not resume a reader who left`() {
-        val state = FollowTailState().feed(
-            *dragUpAndRelease(),
-            // The jump-to-latest button's own animation, on its way down.
-            event(scrolling = true, atBottom = false, programmatic = true),
-            event(scrolling = true, atBottom = true, programmatic = true),
-            event(scrolling = false, atBottom = true, programmatic = false),
-        )
-        assertFalse(state.follows)
+    fun `accessibility navigation does not trigger a follow when the scroll mutex releases`() = runBlocking {
+        val state = TranscriptScrollState()
+        state.showItem(7, "answer")
+        assertFalse(state.follow.follows)
     }
 
     @Test
     fun `async layout growth after an answer settles keeps follow enabled`() {
         val following = FollowTailState()
-        val overflowed = following.onScroll(FollowScrollEvent(scrolling = false, atBottom = false, programmatic = false))
+        val overflowed = following.onScroll(event(atBottom = false))
         assertTrue(overflowed.follows)
     }
 
     @Test
     fun `async layout growth while reading history does not re-enable follow`() {
         val browsing = FollowTailState(follows = false)
-        val overflowed = browsing.onScroll(FollowScrollEvent(scrolling = false, atBottom = false, programmatic = false))
+        val overflowed = browsing.onScroll(event(atBottom = false))
         assertFalse(overflowed.follows)
     }
 
