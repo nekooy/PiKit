@@ -134,7 +134,10 @@ public final class TerminalSession extends TerminalOutput {
             @Override
             public void run() {
                 try (InputStream termIn = new FileInputStream(terminalFileDescriptorWrapped)) {
-                    final byte[] buffer = new byte[4096];
+                    // PiKit change: read as much as the 64 KiB queue and the handler's
+                    // receive buffer can take per wake-up. 4 KiB made a burst of output
+                    // 16 read() syscalls and 16 main-thread messages per 64 KiB.
+                    final byte[] buffer = new byte[64 * 1024];
                     while (true) {
                         int read = termIn.read(buffer);
                         if (read == -1) return;

@@ -24,6 +24,9 @@ re-vendored from upstream:
   calls per draw. The measured width and `WcWidth` width depend only on the code point and the
   renderer's fixed Paint, so a `SparseLongArray` on the renderer instance caches both as
   `(float bits << 32) | wcwidth`; ASCII keeps its existing precomputed table.
+- **`TerminalSession` reads the PTY in 64 KiB blocks.** The input reader asked for 4 KiB per
+  `read()`, so a full 64 KiB burst was 16 syscalls and 16 main-thread messages whose handler
+  buffer already takes 64 KiB in one go. The buffer now matches the queue and the handler.
 
 Both APKs assemble, debug and release, with `com/termux/terminal/JNI` surviving R8 in the
 release dex — it is the class `termux.c` registers its native methods into — and the PTY

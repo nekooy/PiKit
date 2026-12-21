@@ -1338,16 +1338,38 @@ private val TERMINAL_BACKGROUND = Color(
 private class ViewSizeApplier(private val scope: CoroutineScope) {
 
     private var pending: Job? = null
+    private var scheduledWidth = -1
+    private var scheduledHeight = -1
+    private var scheduledView: TerminalView? = null
+    private var appliedWidth = -1
+    private var appliedHeight = -1
+    private var appliedView: TerminalView? = null
 
     fun record(widthPx: Int, heightPx: Int, view: TerminalView) {
         if (widthPx <= 0 || heightPx <= 0) return
+        // A layout pass can report the same rectangle repeatedly — onGloballyPositioned
+        // fires for sibling-driven passes as well as for a real resize — and each one
+        // used to cancel and relaunch the debounce coroutine. Only a new rectangle (or
+        // a recreated view at the old one) owes another apply.
+        if (pending?.isActive == true) {
+            if (scheduledView === view && scheduledWidth == widthPx && scheduledHeight == heightPx) return
+        } else if (appliedView === view && appliedWidth == widthPx && appliedHeight == heightPx) {
+            return
+        }
 
+        scheduledWidth = widthPx
+        scheduledHeight = heightPx
+        scheduledView = view
         // Only the last size of a burst survives: each new pass cancels the resize
         // that had not fired yet.
         pending?.cancel()
         pending = scope.launch {
             delay(SETTLE_DELAY_MS)
+            if (view.parent == null) return@launch
             apply(view)
+            appliedWidth = widthPx
+            appliedHeight = heightPx
+            appliedView = view
         }
     }
 
