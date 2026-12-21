@@ -355,14 +355,29 @@ internal data class PendingImage(
  * chat tab again.
  */
 internal class ChatComposerState {
+    /**
+     * This composer's draft.
+     *
+     * The whole object is swapped for the shared message-less draft by
+     * [ChatComposerStates]; the scroll state and placement flag below stay with the
+     * conversation either way.
+     */
+    internal var draft = ChatDraftState()
+
     /** The draft prompt. */
-    var input by mutableStateOf("")
+    var input: String
+        get() = draft.input
+        set(value) { draft.input = value }
 
     /** Images and documents picked but not sent. */
-    var attachments by mutableStateOf<List<PendingImage>>(emptyList())
+    var attachments: List<PendingImage>
+        get() = draft.attachments
+        set(value) { draft.attachments = value }
 
     /** The warning strip above the composer, when one is showing. */
-    var notice by mutableStateOf<String?>(null)
+    var notice: String?
+        get() = draft.notice
+        set(value) { draft.notice = value }
 
     /** The transcript's scroll position. */
     val listState = LazyListState()
@@ -377,25 +392,69 @@ internal class ChatComposerState {
      * conversation back at its end on every return.
      */
     val transcriptPlaced = mutableStateOf(false)
+}
+
+/**
+ * What a draft is: the words, the attachments and the notice above the composer.
+ *
+ * Split out of [ChatComposerState] because a message-less conversation shares this
+ * half — the whole of what a draft is — while its scroll state and placement flag stay
+ * its own.
+ */
+internal class ChatDraftState {
+    var input by mutableStateOf("")
+    var attachments by mutableStateOf<List<PendingImage>>(emptyList())
+    var notice by mutableStateOf<String?>(null)
+}
+
+/**
+ * The composer state of every conversation, and the one draft all message-less
+ * conversations share.
+ *
+ * A conversation with messages owns its draft: the words, the attachments and the notice
+ * belong to that conversation and are still there when the reader comes back to it. A
+ * new conversation has no message to be its identity yet; every such conversation is the
+ * same "new chat" and draws the same draft, so the bar's add mark, `/new` and the
+ * drawer's mode switch all leave the reader looking at the sentence they had typed
+ * instead of an empty box. The first message makes the state that conversation's own —
+ * the shared draft is adopted and a fresh shared draft stands ready for the next new
+ * conversation; a conversation that already has messages never enters the shared slot.
+ */
+internal class ChatComposerStates<K : Any> {
+    /** Every conversation's state — its scroll state is always its own. */
+    private val states = mutableMapOf<K, ChatComposerState>()
+
+    /** Conversations seen while message-less, whose draft is the shared one until they get messages. */
+    private val messageLess = mutableSetOf<K>()
+
+    /** Conversations that have left the shared slot and own their draft from then on. */
+    private val settled = mutableSetOf<K>()
+
+    /** The draft every conversation with no messages is looking at. */
+    private var sharedDraft = ChatDraftState()
 
     /**
-     * Takes over the draft of the conversation the reader just left for this newborn
-     * one.
-     *
-     * The bar's add mark, `/new` and the drawer's mode switch all make a conversation
-     * because the reader realised this one is the wrong place for the sentence they
-     * have already typed. The words, the attachments and the notice are one draft and
-     * move with them; the transcript's scroll state and its placement flag are facts
-     * about the old transcript and are not part of it. The old conversation does not
-     * keep a copy — a draft has one owner, the conversation the reader is in.
+     * The composer for [key]. [hasNoMessages] is true while its transcript is still the
+     * new-conversation page — no items, and not a saved conversation whose history is
+     * still being read (`loadingSession`).
      */
-    fun takeDraftFrom(source: ChatComposerState) {
-        input = source.input
-        attachments = source.attachments
-        notice = source.notice
-        source.input = ""
-        source.attachments = emptyList()
-        source.notice = null
+    fun forConversation(key: K, hasNoMessages: Boolean): ChatComposerState {
+        val state = states.getOrPut(key) { ChatComposerState() }
+        if (key in settled) return state
+        if (hasNoMessages) {
+            messageLess += key
+            state.draft = sharedDraft
+            return state
+        }
+        if (messageLess.remove(key)) {
+            // The conversation just received its first message: the state the reader was
+            // typing into becomes that conversation's own, and the next new conversation
+            // starts from a fresh shared draft.
+            state.draft = sharedDraft
+            sharedDraft = ChatDraftState()
+        }
+        settled += key
+        return state
     }
 }
 

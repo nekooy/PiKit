@@ -1,57 +1,85 @@
 package pi.kit.mob.ui
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 /**
- * The draft's life across a new conversation.
+ * Where a draft lives when the conversation changes.
  *
- * A new conversation from the bar's add mark, `/new` or the drawer's mode switch is
- * created because the reader had already typed the message into the conversation they
- * are leaving. The words and the attachments move to the new conversation's composer
- * with it, and the old conversation does not keep a copy; the transcript's scroll
- * state is not part of a draft and is not carried.
+ * A conversation with messages owns its draft: it is still there when the reader comes
+ * back to it, and starting another conversation does not take it along. A conversation
+ * with no messages yet is every other new conversation — they all share one draft, so
+ * the bar's add mark, `/new` and the drawer's mode switch leave the reader looking at
+ * the sentence they had typed. The first message makes that shared draft the
+ * conversation's own.
  */
 class ComposerDraftTest {
 
     @Test
-    fun `a newborn conversation takes over the draft of the one it replaces`() {
-        val old = ChatComposerState()
-        old.input = "帮我检查一下这个报错"
-        old.notice = "图片已超过上限"
-        val fresh = ChatComposerState()
+    fun `message-less conversations share one draft`() {
+        val states = ChatComposerStates<String>()
+        val first = states.forConversation("first", hasNoMessages = true)
+        val second = states.forConversation("second", hasNoMessages = true)
 
-        fresh.takeDraftFrom(old)
+        first.input = "帮我检查一下这个报错"
+        first.notice = "图片已超过上限"
 
-        assertEquals("帮我检查一下这个报错", fresh.input)
-        assertEquals("图片已超过上限", fresh.notice)
-        assertEquals("", old.input)
-        assertEquals(null, old.notice)
+        assertEquals("帮我检查一下这个报错", second.input)
+        assertEquals("图片已超过上限", second.notice)
+        // The transcript state is not part of a draft and is never shared.
+        assertNotSame(first.listState, second.listState)
     }
 
     @Test
-    fun `the transcript state does not travel with the draft`() {
-        val old = ChatComposerState()
-        old.input = "下一句"
-        val fresh = ChatComposerState()
+    fun `a conversation with messages keeps its own draft when another is opened`() {
+        val states = ChatComposerStates<String>()
+        val old = states.forConversation("old", hasNoMessages = false)
+        old.input = "还没发出去的一句"
 
-        fresh.takeDraftFrom(old)
+        val fresh = states.forConversation("fresh", hasNoMessages = true)
 
-        assertNotSame(old.listState, fresh.listState)
-        assertEquals(false, fresh.transcriptPlaced.value)
-        assertEquals(false, old.transcriptPlaced.value)
-        assertNotNull(fresh.listState)
-    }
-
-    @Test
-    fun `an empty draft is taken over too and the new conversation stays empty`() {
-        val old = ChatComposerState()
-        val fresh = ChatComposerState()
-
-        fresh.takeDraftFrom(old)
-
+        assertEquals("还没发出去的一句", old.input)
         assertEquals("", fresh.input)
+    }
+
+    @Test
+    fun `the first message turns the shared draft into that conversation's own`() {
+        val states = ChatComposerStates<String>()
+        val shared = states.forConversation("a", hasNoMessages = true)
+        shared.input = "下一句"
+
+        val adopted = states.forConversation("a", hasNoMessages = false)
+
+        assertSame(shared, adopted)
+        assertEquals("下一句", adopted.input)
+
+        val next = states.forConversation("next", hasNoMessages = true)
+        assertEquals("", next.input)
+    }
+
+    @Test
+    fun `a saved conversation being read is not a message-less new conversation`() {
+        val states = ChatComposerStates<String>()
+        val new = states.forConversation("new", hasNoMessages = true)
+        new.input = "新对话的草稿"
+
+        val loading = states.forConversation("history", hasNoMessages = false)
+
+        assertEquals("", loading.input)
+    }
+
+    @Test
+    fun `a conversation with messages is stable across returns`() {
+        val states = ChatComposerStates<String>()
+        val owned = states.forConversation("a", hasNoMessages = false)
+        states.forConversation("b", hasNoMessages = false).input = "b 的草稿"
+        owned.input = "a 的草稿"
+
+        val again = states.forConversation("a", hasNoMessages = false)
+
+        assertSame(owned, again)
+        assertEquals("a 的草稿", again.input)
     }
 }

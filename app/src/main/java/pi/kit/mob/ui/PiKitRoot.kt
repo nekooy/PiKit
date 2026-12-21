@@ -380,23 +380,13 @@ private fun RootContent(
     val drawer = remember { ConversationDrawerState() }
     val scope = rememberCoroutineScope()
     val text = strings
-    // A draft, the attached images and the transcript's scroll position are per
-    // *conversation*: a draft belongs to the conversation it was typed in, and a
-    // scroll offset belongs to the transcript it was measured on. Kept above the tab
-    // crossfade so a look at the terminal does not lose either (see
-    // [ChatComposerState]), and keyed by the conversation so switching one does.
-    val composers = remember { mutableMapOf<PiAgentSession, ChatComposerState>() }
-
-    // The chat page's composer, owned here rather than inside `ChatScreen`.
-    //
-    // The tab crossfade removes the destination that left from the composition
-    // and its whole subtree with it. A draft, the images attached to it, and the
-    // transcript's scroll position would all be destroyed by a look at the
-    // terminal. Hoisted to the one scope that outlives every destination — see
-    // [ChatComposerState] for why `rememberSaveable` is not the fix.
-    val composer = remember(session) {
-        composers.getOrPut(session) { ChatComposerState() }
-    }
+    // Every conversation's composer state: the draft, its attached images, the notice
+    // and the transcript's scroll position. Held above the tab crossfade, and not inside
+    // `ChatScreen`, so a look at the terminal does not lose any of it (see
+    // [ChatComposerState] for why `rememberSaveable` is not the fix). The one exception
+    // to per-conversation ownership is in [ChatComposerStates]: conversations that have
+    // no messages yet share one draft.
+    val composers = remember { ChatComposerStates<PiAgentSession>() }
 
     // The conversation is *not* read here, and that is a performance decision rather
     // than a style one: a streaming answer changes it several times a second, and a
@@ -547,7 +537,6 @@ private fun RootContent(
                 Destination.Chat -> ChatTab(
                     host = host,
                     session = session,
-                    composer = composer,
                     composers = composers,
                     drawer = drawer,
                     rootScope = scope,
@@ -664,9 +653,8 @@ private fun RootContent(
 private fun ChatTab(
     host: PiHost,
     session: PiAgentSession,
-    composer: ChatComposerState,
-    /** Every conversation's composer, keyed by its session — see [ChatComposerState]. */
-    composers: MutableMap<PiAgentSession, ChatComposerState>,
+    /** Every conversation's composer, and the one shared by the message-less ones. */
+    composers: ChatComposerStates<PiAgentSession>,
     /**
      * The drawer's motion, owned by [RootContent] so it survives `key(session)`.
      *
@@ -703,6 +691,14 @@ private fun ChatTab(
     // before would draw a composer that accepts a prompt for an agent still starting.
     val state by key(session) { session.conversation.collectAsStateWithLifecycle() }
     val agent by key(session) { session.agent.collectAsStateWithLifecycle() }
+    // A conversation with no messages shares one draft with every other message-less
+    // conversation (see [ChatComposerStates]); a conversation with messages owns its
+    // own. `loadingSession` is not "no messages": a saved conversation is still being
+    // read and must keep whatever draft it had.
+    val composer = composers.forConversation(
+        session,
+        hasNoMessages = state.items.isEmpty() && !state.loadingSession,
+    )
     val text = strings
     val toasts = LocalPiToast.current
     // The session file a drawer tap asked for, until the conversation on screen reports
@@ -784,7 +780,7 @@ private fun ChatTab(
      * drawer lists **one mode's** history (§17): a conversation made on the other side
      * would open onto a list it is not in.
      */
-    val openNew: (AgentMode) -> Boolean = remember(host, rootScope, composer, composers) {
+    val openNew: (AgentMode) -> Boolean = remember(host, rootScope) {
         { wanted ->
             openedPath = null
             // A new conversation's mode is decided **before** its process exists:
@@ -798,10 +794,9 @@ private fun ChatTab(
                 false
             } else {
                 // A new conversation is also how the reader leaves the wrong mode:
-                // the drawer's switch and the bar's add mark both start one. The
-                // draft they had typed is the message they were about to send, so
-                // the newborn conversation takes it over rather than opening blank.
-                composers.getOrPut(opened) { ChatComposerState() }.takeDraftFrom(composer)
+                // the drawer's switch and the bar's add mark both start one. It has no
+                // messages, so it draws the shared message-less draft the reader was
+                // typing into — nothing has to be handed over: see [ChatComposerStates].
                 rootScope.launch { opened.startAgent() }
                 true
             }
@@ -812,7 +807,8 @@ private fun ChatTab(
     // transcript and every `remember` in the page belongs to the one it was measured on —
     // the expanded turns, the page offset, whether the history list is composed. The
     // composer is the exception and is hoisted above this: a draft belongs to the
-    // conversation it was typed in, which is why the map keys on the session.
+    // conversation it was typed in, except that the message-less conversations share
+    // one (see [ChatComposerStates]).
     key(session) {
         ChatScreen(
             session = session,
