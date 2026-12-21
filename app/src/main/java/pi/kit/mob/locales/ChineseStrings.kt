@@ -58,11 +58,11 @@ internal object ChineseStrings : Strings {
             "提示：点左上角的标记可以打开对话列表",
             "提示：向右滑动也能打开对话列表，向左滑回去",
             "提示：点输入框右下角的圆环可以查看窗口占用、花费和会话文件",
+            "提示：设置项和关于 PiKit 的事都可以直接问 Agent",
         )
         override val chatTips = listOf(
             "聊天模式不加载工具和工作区文件，直接聊就好",
             "聊天模式也会把这段对话的历史一起带上",
-            "想改人设或时间位置，可以去设置 → Agent 配置 → 聊天模式",
         )
         override val loadingConversation = "正在打开对话…"
         override val send = "发送"

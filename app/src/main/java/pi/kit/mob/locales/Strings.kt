@@ -198,17 +198,20 @@ interface Strings {
          *
          * The `!` tip is first because it is the one that changes what the reader can
          * do from this page: the form is otherwise something they find by opening the
-         * row it belongs to.
+         * row it belongs to. The settings tip names the bundled documentation skill
+         * and settings command the work agent carries; asking the agent replaces
+         * routing the reader to a settings page by name.
          */
         val tips: List<String>
 
         /**
          * The empty-state tips for chat mode.
          *
-         * The work tips name `!` and the workspace, which chat mode deliberately does
-         * not have; showing them over a chat would describe controls that are not on
-         * the page. These are the same shape — whole sentences, shown one at a time —
-         * and say what the mode is instead.
+         * The work tips name `!`, the workspace and the agent that can answer
+         * questions about PiKit, none of which chat mode has; showing them over a chat
+         * would describe controls or capabilities that are not on the page. These are
+         * the same shape — whole sentences, shown one at a time — and say what the
+         * mode is instead.
          */
         val chatTips: List<String>
 

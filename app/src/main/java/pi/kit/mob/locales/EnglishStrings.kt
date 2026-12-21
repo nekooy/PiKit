@@ -50,11 +50,11 @@ internal object EnglishStrings : Strings {
             "Tip: the mark at the top-left opens your conversations.",
             "Tip: swiping right does the same, and swiping left closes it.",
             "Tip: the ring at the field's corner shows window use, cost and the session file.",
+            "Tip: you can ask the agent about any setting or anything else about PiKit.",
         )
         override val chatTips = listOf(
             "Chat mode loads no tools or workspace files — just talk.",
             "Chat mode still carries this conversation's history.",
-            "To change the persona or where the time goes, open Settings → Agent settings → Chat mode.",
         )
         override val loadingConversation = "Opening the conversation…"
         override val send = "Send"
