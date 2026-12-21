@@ -655,10 +655,10 @@ takes the same padding (§9.2).
   `offset {}`, `graphicsLayer {}` or `drawBehind {}`. Clamping to a Boolean or a
   discrete step with `derivedStateOf` *is* allowed in composition (the drawer's
   `progress > 0f`), because the answer changes rarely. The root's `imePaddingFloor`
-  and the toast's bottom offset are the worked examples. The composer's published
-  height feeds the transcript's resting `contentPadding`; the keyboard's live travel is
-  a placement-only `offset` lambda shared with the band, so an IME frame never changes
-  that padding or recomposes the list (§7.1).
+  and the toast's bottom offset are the worked examples. `ChatViewport` measures the
+  composer and supplies the transcript's bottom padding and height in the same pass.
+  An IME frame changes those measured constraints and the band's placement, never
+  composition padding, a graphics-layer offset or the list's reading anchor (§7.1).
 - **A visibility driven by a scroll flag is not a composition input either.** While a
   followed transcript animates a disclosure's height, `canScrollBackward` is true for a
   frame at a time before the follow's end request lands; reading it in composition

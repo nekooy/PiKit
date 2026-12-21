@@ -79,7 +79,7 @@ the change that fixes it, or it outgrows being read.
 
 ```bash
 python tools/build-apks.py                   # tests + all four APKs, one command
-./gradlew :app:testX64DebugUnitTest          # 816 tests, fast, no device
+./gradlew :app:testX64DebugUnitTest          # 819 tests, fast, no device
 ./gradlew :app:compileX64DebugKotlin         # quick check for a Kotlin-only change
 python tools/build-runtime-image.py --all    # the image alone, without an APK
 ```
@@ -309,12 +309,14 @@ maximum height constraints`. Making the container lazy again — tempting for a
 300-block reply — is still the crash.
 
 **A keyboard frame is not a scroll event.** `ChatViewport` measures the band and
-`TranscriptLayout` places cards in that pass (§7.1, §7.3). Only the tail follows
-the band. In history the same line stays at the same screen y as the keyboard or
-a wrap covers more of the page. Check both *during* a reversal: a constant gap
-to a chip is correct at the tail but a bug in history. Pause inside a growing
-reply through completion too: the summary above it can move the prose even if
-the outer card is stationary. Do not chase these changes with scroll requests.
+`TranscriptLayout` places cards in that pass (§7.1, §7.3). A short chat starts at
+the header with spare space below; the keyboard uses that space first. Only an
+overflowing tail follows the band. In history the same line stays at the same
+screen y as the keyboard or a wrap covers more of the page. Check *during* a
+reversal: matching a chip is correct at the tail but a bug for both a short chat
+with room and history. Pause inside a growing reply through completion too: the
+summary above it can move the prose even if the outer card is stationary. Do
+not chase these changes with scroll requests.
 
 **A formula is typeset by JLaTeXMath, and its line box has to be built around it.** The renderer is
 `ru.noties:jlatexmath-android` (`MathCache.kt`'s `typeset`), and the vertical placement is the

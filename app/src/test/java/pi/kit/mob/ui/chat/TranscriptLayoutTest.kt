@@ -127,15 +127,66 @@ class TranscriptLayoutTest {
     }
 
     @Test
-    fun `following pins the real bottom through status, first token, wrapping and a late formula`() {
+    fun `a short conversation grows down from the header until the next pixel overflows`() {
+        val prompt = Row(1, 210)
+        for (h in listOf(0, 12, 160, 379, 380, 381, 780, 380, 42)) {
+            val frame = layout(listOf(prompt, Row(2, h)))
+            val overflow = (h - 380).coerceAtLeast(0)
+            assertEquals(240 - overflow, frame.top(1))
+            assertEquals(450 - overflow, frame.top(2))
+            assertEquals(overflow > 0, frame.metrics.older)
+            assertFalse(frame.metrics.newer)
+            assertEquals(0, frame.metrics.distanceToTail)
+        }
+    }
+
+    @Test
+    fun `the keyboard takes up free space before lifting a short turn and releases it on reversal`() {
+        val cards = listOf(Row(1, 266), Row(2, 247))
+        // The closed viewport has 77 spare pixels. At 753 the last row just fits.
+        val trace = listOf(
+            830 to 240, 754 to 240, 753 to 240, 752 to 239, 304 to -209,
+            700 to 187, 780 to 240, 746 to 233, 830 to 240,
+        )
+        for ((edge, y) in trace) {
+            val frame = layout(cards, edge = edge)
+            assertEquals(y, frame.top(1))
+            assertEquals(y + 266, frame.top(2))
+            assertFalse(frame.metrics.newer)
+            assertEquals(0, frame.metrics.distanceToTail)
+            assertEquals(0, frame.consumed)
+        }
+    }
+
+    @Test
+    fun `a collapsed or restored short history has no scroll range or phantom drag consumption`() {
+        val cards = listOf(Row(1, 140), Row(2, 80), Row(3, 126), Row(4, 72))
+        val tall = layout(cards.dropLast(1) + Row(4, 1200), scroll = -225)
+        for (anchor in listOf(null, tall.metrics.anchor, ReadingAnchor(3, 4, 0))) {
+            for (scroll in listOf(0, -45, 72, -2000, 2000)) {
+                val frame = layout(cards, anchor, scroll)
+                assertEquals(240, frame.top(1))
+                assertEquals(586, frame.top(4))
+                assertEquals(0, frame.consumed)
+                assertFalse(frame.metrics.older || frame.metrics.newer)
+                assertEquals(0, frame.metrics.distanceToTail)
+                assertEquals(ReadingAnchor(0, 1, 0), frame.metrics.anchor)
+            }
+        }
+    }
+
+    @Test
+    fun `waiting, first token, wrapping and a late formula only displace overflowing content`() {
         val prompt = Row(1, 210)
         val waiting = layout(listOf(prompt), status = 50)
-        assertEquals(570, waiting.top(1))
+        assertEquals(240, waiting.top(1))
+        assertEquals(450, waiting.top(-1))
         assertFalse(waiting.metrics.older)
+        assertEquals(239, layout(listOf(prompt), status = 50, edge = 499).top(1))
         for (h in listOf(12, 160, 780, 2391, 1840)) {
             for (edge in listOf(830, 304, 266, 228, 304, 830)) {
                 val frame = layout(listOf(prompt, Row(2, h)), edge = edge)
-                assertEquals(edge - h, frame.top(2))
+                assertEquals(minOf(450, edge - h), frame.top(2))
                 assertFalse(frame.metrics.newer)
                 assertEquals(edge - 240 < 210 + h, frame.metrics.older)
             }
@@ -180,7 +231,7 @@ class TranscriptLayoutTest {
         assertEquals(449, bottom.consumed)
         assertEquals(57, bottom.top(2))
         val closed = layout(short, top.metrics.anchor)
-        assertEquals(317, closed.top(1))
+        assertEquals(240, closed.top(1))
         assertEquals(0, closed.consumed)
         assertFalse(closed.metrics.older || closed.metrics.newer)
     }

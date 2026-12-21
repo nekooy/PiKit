@@ -90,7 +90,8 @@ internal class TranscriptFrame<T>(
 
 /**
  * Chronological, with a single (possibly empty) status item after the cards. A null anchor
- * means lay out from the newest edge. Otherwise start at the *top* of a known card: pinning
+ * follows the tail, but the first card still wins: a short transcript starts at the header
+ * and unused space stays below it. Otherwise start at the *top* of a known card: pinning
  * its bottom moved a line already being read by 352 px as that same answer grew (§7.3).
  * Fill into the chrome for glass, but clamp scrolling at the unobscured reading edges.
  * Each item is requested at most once. The same policy runs against pixel fixtures on JVM.
@@ -119,12 +120,14 @@ internal fun <T> measureTranscript(
     rows.add(pivot)
     var first = origin
     val pivotAnswer = if (anchor?.answer != null) answerOrigin(origin, pivot) else null
-    // Only the tail rides the IME. An open keyboard hides the lower part of history;
-    // it must not scroll the text under the reader's eyes, even for a full-height draft.
+    // A reading anchor stays at the fixed header while the keyboard hides more below.
+    // Only following uses the moving tail edge, and the header clamp can still hold it.
     val pivotTop = if (anchor == null) edge - size(pivot) else header + anchor.resolve(pivotAnswer)
     var top = pivotTop - scroll
     var bottom = top + size(pivot)
     var correction = 0
+
+    fun hasOlder() = first > 0 || top < header
 
     fun fillAbove() {
         while (first > 0 && (top > 0 || first == last)) {
@@ -132,14 +135,17 @@ internal fun <T> measureTranscript(
             rows.addFirst(row)
             top -= size(row)
         }
+        // Reaching the first card wins over a tail anchor. This applies on both
+        // fills: closing the IME or folding a tall answer can uncover the start.
+        if (first == 0 && top > header) {
+            val gap = top - header
+            correction -= gap
+            bottom -= gap
+            top = header
+        }
     }
 
     fillAbove()
-    if (first == 0 && top > header) {
-        correction = header - top
-        bottom += correction
-        top = header
-    }
     // Measure the status with the last card even when the reply spans many screens.
     // This makes the remaining travel exact without measuring an off-screen answer.
     while (first + rows.size < count && (bottom < height || first + rows.size == last)) {
@@ -148,8 +154,8 @@ internal fun <T> measureTranscript(
         bottom += size(row)
     }
     val atEnd = first + rows.size == count
-    if (atEnd && bottom < edge) {
-        // Also bottom-align conversations shorter than the reading area.
+    if (atEnd && bottom < edge && hasOlder()) {
+        // Fill only from earlier content. Spare room belongs below a short chat.
         correction += edge - bottom
         top += edge - bottom
         bottom = edge
@@ -162,20 +168,25 @@ internal fun <T> measureTranscript(
     while (i < rows.lastIndex && first + i < last - 1 && y + size(rows[i]) <= header) {
         y += size(rows[i++])
     }
-    val older = first > 0 || top < header
+    val older = hasOlder()
+    val newer = !atEnd || bottom > edge
     val fraction = ((header - y).toFloat() / size(rows[i]).coerceAtLeast(1)).coerceIn(0f, 1f)
     val answer = if (first + i == origin && pivotAnswer != null) pivotAnswer else answerOrigin(first + i, rows[i])
     val metrics = TranscriptMetrics(
         anchor = ReadingAnchor(first + i, key(first + i), y - header, answer?.takeIf { y + it.top <= header }),
         older = older,
-        newer = !atEnd || bottom > edge,
+        newer = newer,
         viewport = (edge - header).coerceAtLeast(0),
         scrollPosition = if (older) first + i + fraction else 0f,
-        distanceToTail = if (atEnd) bottom - edge else null,
+        distanceToTail = if (atEnd) (bottom - edge).coerceAtLeast(0) else null,
     )
     // A resize or a collapse can clamp more than the requested delta. Only return
     // the finger's share to nested scroll, never movement caused by the layout.
-    val consumed = (scroll - correction).coerceIn(minOf(0, scroll), maxOf(0, scroll))
+    val consumed = if (older || newer) {
+        (scroll - correction).coerceIn(minOf(0, scroll), maxOf(0, scroll))
+    } else {
+        0
+    }
     return TranscriptFrame(rows, top, consumed, metrics)
 }
 
