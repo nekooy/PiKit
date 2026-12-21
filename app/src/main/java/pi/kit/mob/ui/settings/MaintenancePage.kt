@@ -155,7 +155,7 @@ internal fun MaintenancePage(
         title = text.settings.updateAndRepair,
         subtitle = text.settings.maintenanceSubtitle,
         onBack = onBack,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
         // The runs' failures are operations that came back wrong, and in settings that
         // is a dialog — announced then dismissed — not a strip that stays on the page
         // (ARCHITECTURE §13). Each is bound to the run's own state, so its OK button

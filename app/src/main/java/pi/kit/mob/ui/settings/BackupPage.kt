@@ -167,7 +167,7 @@ internal fun BackupPage(session: PiAgentSession, onBack: () -> Unit) {
         title = text.settings.backupTitle,
         subtitle = text.settings.backupSubtitle,
         onBack = onBack,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
         overlay = {
             // Restore replaces files with the archive's copies; it is the page's one
             // irreversible action and gets the same destructive question every other

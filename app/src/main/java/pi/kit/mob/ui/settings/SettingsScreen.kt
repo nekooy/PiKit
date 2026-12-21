@@ -414,7 +414,7 @@ private fun RootPage(
     PiPage(
         title = text.settings.title,
         onBack = onBack,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
     ) { padding ->
         Column(Modifier.settingsPageScroll(padding, pageScroll)) {
             PiSection(title = text.settings.essentials) {

@@ -142,7 +142,7 @@ internal fun ModelPage(
         title = text.settings.profilesTitle,
         subtitle = text.settings.profileCount(profiles.size),
         onBack = onBack,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
         // Deleting a configuration takes the model out of the list and discards what the
         // user declared about it — the image switch and the two numbers — and nothing on
         // this page can put that back, so the question carries the error role on its
@@ -827,7 +827,7 @@ internal fun ModelEditPage(
         // system's back gesture are one action, and a form that saves nothing on the way
         // out has to say so first.
         onBack = ::requestLeave,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
         // The form's windows, all of them in the page's backdrop. They were written after
         // the `PiPage` call before the `overlay` slot existed, which is the case its KDoc
         // names: a window there sees no page backdrop and silently falls back to the

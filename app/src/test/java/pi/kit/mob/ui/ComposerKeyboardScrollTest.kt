@@ -4,15 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * The keyboard's foot and the transcript's scroll through it.
+ * The composer foot and the reverse transcript viewport's keyboard lift.
  *
- * The composer band and the transcript share one foot; the transcript's content
- * padding reserves the keyboard's destination for the whole gesture, and the list
- * itself keeps its tail on the keyboard's edge. These cases pin the reserved-foot
- * rule and the scroll arithmetic: the reservation rises to the target at once, is
- * released only when the keyboard is fully back at rest, and the scroll is the
- * frame-to-frame difference of the live foot — taken against a reading that is
- * kept on every frame, following or not.
+ * Both edges of the composer use [composerFootPx]. The transcript keeps its resting
+ * padding and height and moves its placement by [transcriptKeyboardLiftPx], so its
+ * content bottom and the composer's top stay one constant apart for every inset
+ * value, including a reversal in the middle of an animation.
  */
 class ComposerKeyboardScrollTest {
 
@@ -22,6 +19,9 @@ class ComposerKeyboardScrollTest {
 
     private fun foot(ime: Int) = composerFootPx(imePx = ime, barsPx = bars, airPx = air)
 
+    private fun lift(ime: Int, liftByIme: Boolean = true) =
+        transcriptKeyboardLiftPx(imePx = ime, barsPx = bars, liftByIme = liftByIme)
+
     @Test
     fun `the bars inset and the air are one foot`() {
         assertEquals(72, foot(0))
@@ -30,81 +30,45 @@ class ComposerKeyboardScrollTest {
     }
 
     @Test
-    fun `the reservation rises to the keyboard target at the first animated step`() {
-        // The list can only scroll while its range is there, so the range is
-        // raised to the destination before the live inset gets there.
-        assertEquals(646, nextTranscriptReserveFootPx(72, 646, 72, 72))
-        assertEquals(646, nextTranscriptReserveFootPx(72, 646, 144, 72))
+    fun `the lift is the keyboard rise above the navigation strip`() {
+        assertEquals(0, lift(0))
+        assertEquals(0, lift(20))
+        assertEquals(0, lift(bars))
+        assertEquals(96, lift(144))
+        assertEquals(574, lift(keyboard))
+        assertEquals(286, lift(334))
     }
 
     @Test
-    fun `the reservation holds during the opening and is released at the end of the close`() {
-        assertEquals(646, nextTranscriptReserveFootPx(646, 646, 646, 72))
-        assertEquals(646, nextTranscriptReserveFootPx(646, 72, 598, 72))
-        assertEquals(646, nextTranscriptReserveFootPx(646, 72, 73, 72))
-        assertEquals(72, nextTranscriptReserveFootPx(646, 72, 72, 72))
+    fun `the lift and the resting foot compose to the live foot`() {
+        // This is the geometric invariant that keeps the transcript tail one
+        // TRANSCRIPT_TAIL_SPACE above the composer for every reported inset.
+        for (ime in listOf(0, 1, 5, 10, 20, 32, 48, 94, 125, 144, 334, 500, keyboard)) {
+            assertEquals(foot(ime), foot(0) + lift(ime))
+        }
     }
 
     @Test
-    fun `a reversal during the transition keeps the reserved range`() {
-        assertEquals(646, nextTranscriptReserveFootPx(646, 646, 144, 72))
-        assertEquals(646, nextTranscriptReserveFootPx(646, 646, 646, 72))
+    fun `every frame of open and close is locked to its own inset`() {
+        val opening = listOf(0, 32, 94, 144, 300, 500, keyboard)
+        val closing = listOf(keyboard, 500, 300, 144, 94, 32, 10, 1, 0)
+        for (ime in opening + closing) {
+            assertEquals((ime - bars).coerceAtLeast(0), lift(ime))
+      }
     }
 
     @Test
-    fun `a settled keyboard leaves the reserved foot unchanged`() {
-        assertEquals(646, nextTranscriptReserveFootPx(646, 646, 646, 72))
-        assertEquals(72, nextTranscriptReserveFootPx(72, 72, 72, 72))
+    fun `a keyboard shorter than the navigation strip does not move the list`() {
+        assertEquals(0, lift(20))
+        assertEquals(0, lift(48))
+        assertEquals(20, lift(68))
     }
 
     @Test
-    fun `the live rise above the resting foot is the gate's reading`() {
-        assertEquals(0, transcriptKeyboardScrollPx(foot(0), foot(0)))
-        assertEquals(0, transcriptKeyboardScrollPx(foot(10), foot(0)))
-        assertEquals(96, transcriptKeyboardScrollPx(foot(144), foot(0)))
-        assertEquals(574, transcriptKeyboardScrollPx(foot(keyboard), foot(0)))
-    }
-
-    @Test
-    fun `a shorter keyboard rise asks for a shorter scroll`() {
-        assertEquals(286, transcriptKeyboardScrollPx(foot(334), foot(0)))
-        assertEquals(0, transcriptKeyboardScrollPx(20, 72))
-    }
-
-    @Test
-    fun `an opening at the tail turns each frame's rise into the scroll step`() {
-        val tracker = TranscriptKeyboardScrollTracker()
-        // The first reading only seeds the previous value: nothing is owed yet.
-        assertEquals(0, tracker.onFrame(foot(0), following = true, scrolling = false))
-        assertEquals(foot(144) - foot(0), tracker.onFrame(foot(144), true, false))
-        assertEquals(foot(300) - foot(144), tracker.onFrame(foot(300), true, false))
-        assertEquals(foot(keyboard) - foot(300), tracker.onFrame(foot(keyboard), true, false))
-        // …and the sum is the whole rise, frame by frame.
-        assertEquals(574, foot(keyboard) - foot(0))
-    }
-
-    @Test
-    fun `a reader who reaches the tail under an open keyboard owes no scroll`() {
-        val tracker = TranscriptKeyboardScrollTracker()
-        // The keyboard opens while the reader is reading mid-history: every reading
-        // is still taken, but the deltas are not spent.
-        assertEquals(0, tracker.onFrame(foot(0), following = false, scrolling = false))
-        assertEquals(0, tracker.onFrame(foot(300), false, false))
-        assertEquals(0, tracker.onFrame(foot(keyboard), false, false))
-        // At the tail, following turns on with no change in the live foot: the next
-        // call sees that same number and owes nothing (the old counter read 574).
-        assertEquals(0, tracker.onFrame(foot(keyboard), true, false))
-        // The first close frame pulls the tail down by exactly this frame's fall.
-        assertEquals(foot(500) - foot(keyboard), tracker.onFrame(foot(500), true, false))
-    }
-
-    @Test
-    fun `the previous reading survives a frame that was not allowed to scroll`() {
-        val tracker = TranscriptKeyboardScrollTracker()
-        assertEquals(0, tracker.onFrame(foot(0), following = true, scrolling = true))
-        assertEquals(foot(300) - foot(0), tracker.onFrame(foot(300), true, false))
-        // A reader's own scroll in progress still updates the reading, not the scroll.
-        assertEquals(0, tracker.onFrame(foot(keyboard), true, true))
-        assertEquals(foot(500) - foot(keyboard), tracker.onFrame(foot(500), true, false))
+    fun `the lift is layout phase and can be suppressed behind the history panel`() {
+        // The drawer covers the chat page while it is open; the platform may still
+        // report a closing IME underneath it. The page must not translate that move.
+        assertEquals(0, lift(keyboard, liftByIme = false))
+        assertEquals(0, transcriptKeyboardLiftPx(622, 48, liftByIme = false))
     }
 }

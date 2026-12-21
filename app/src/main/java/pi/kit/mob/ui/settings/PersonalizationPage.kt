@@ -117,7 +117,7 @@ internal fun PersonalizationPage(
         title = text.settings.personalization,
         subtitle = text.settings.personalizationSubtitle,
         onBack = onBack,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
         // One sheet for both speakers: the body is told which slot it edits, so the two rows
         // cannot drift into two editors that save differently.
         //

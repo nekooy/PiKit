@@ -27,7 +27,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
@@ -129,7 +128,7 @@ fun PiPopupMenu(
     onDismissed: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    RegisterPiPopup(anchor) { backdrop ->
+    RegisterPiPopup(anchor, isOpen = { show }) { backdrop ->
         PiAnchoredMenu(
             show = show,
             onDismissRequest = onDismissRequest,
@@ -166,7 +165,7 @@ fun PiPopupMenu(
     onDismissed: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    RegisterPiPopup(anchor) { backdrop ->
+    RegisterPiPopup(anchor, isOpen = show) { backdrop ->
         PiAnchoredMenu(
             show = show(),
             onDismissRequest = onDismissRequest,
@@ -308,10 +307,18 @@ fun Modifier.piGlassMenuAnchorContent(anchor: PiGlassMenuAnchor): Modifier =
     onGloballyPositioned { anchor.menu.contentBounds = it.boundsInWindow() }
 
 @Composable
-private fun RegisterPiPopup(anchor: Any, panel: @Composable BoxScope.(Backdrop?) -> Unit) {
+private fun RegisterPiPopup(
+    anchor: Any,
+    isOpen: () -> Boolean,
+    panel: @Composable BoxScope.(Backdrop?) -> Unit,
+) {
     val host = checkNotNull(LocalPiPopupHost.current) { "PiPopupMenu requires a bounded PiPopupHostProvider" }
     val entry = remember(anchor) { PiPopupEntry() }
-    SideEffect { entry.panel = panel }
+    SideEffect {
+        entry.panel = panel
+        entry.isOpen = isOpen
+        entry.openState.value = isOpen()
+    }
     DisposableEffect(host, entry) {
         host.entries.add(entry)
         onDispose { host.entries.remove(entry) }
@@ -412,7 +419,7 @@ fun PiPopupHostProvider(
     content: @Composable () -> Unit,
 ) {
     val host = remember { PiPopupHost() }
-    val backdrop = rememberPiBackdrop(base)
+    val backdrop = rememberPiSceneBackdrop(base)
     // Publish the scene recording upward for the toast. The toast is drawn above every
     // page, so it cannot read `LocalPiBackdrop`; this relay hands it the same layer the
     // menus sample without recording the scene a second time.
@@ -425,7 +432,17 @@ fun PiPopupHostProvider(
     }
     CompositionLocalProvider(LocalPiPopupHost provides host) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (backdrop != null) {
+                            Modifier.piBackdrop(backdrop) { host.shouldRecordScene(scene) }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
                 content()
             }
             Box(Modifier.matchParentSize()) {
@@ -444,7 +461,26 @@ private val LocalPiPopupHost = staticCompositionLocalOf<PiPopupHost?> { null }
 @Stable
 private class PiPopupHost {
     val entries = mutableStateListOf<PiPopupEntry>()
+    private var lastOpenNanos: Long = 0L
+
+    /**
+     * True while any registered menu is open, plus a short tail so the exit panel
+     * keeps sampling the same scene it opened over. The state read here happens in the
+     * draw phase of [piBackdrop], which both subscribes it to a menu opening and keeps
+     * the record call out of composition.
+     */
+    fun shouldRecordScene(scene: PiSceneBackdrop?): Boolean {
+        val now = System.nanoTime()
+        val open = entries.any { it.openState.value || it.isOpen() } || scene?.toastVisible == true
+        if (open) {
+            lastOpenNanos = now
+            return true
+        }
+        return lastOpenNanos != 0L && now - lastOpenNanos < SCENE_RECORD_LINGER_NANOS
+    }
 }
+
+private const val SCENE_RECORD_LINGER_NANOS = 300_000_000L
 
 /**
  * One registered menu: the anchor, the flag that drives it, and its rows.
@@ -455,4 +491,6 @@ private class PiPopupHost {
 @Stable
 private class PiPopupEntry {
     var panel: @Composable BoxScope.(Backdrop?) -> Unit by mutableStateOf({})
+    var isOpen: () -> Boolean = { false }
+    val openState = mutableStateOf(false)
 }

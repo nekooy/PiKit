@@ -54,7 +54,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -94,7 +93,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -385,16 +384,6 @@ internal class ChatComposerState {
     /** The transcript's scroll position. */
     val listState = LazyListState()
 
-    /**
-     * Whether this conversation's transcript has been placed at its end before its
-     * first draw.
-     *
-     * Per conversation rather than per page, because the page is rebuilt when the
-     * reader comes back from the terminal while the list state — and the position the
-     * reader left it at — survives. A page-local flag would put a scrolled-up
-     * conversation back at its end on every return.
-     */
-    val transcriptPlaced = mutableStateOf(false)
 }
 
 /**
@@ -404,6 +393,7 @@ internal class ChatComposerState {
  * half — the whole of what a draft is — while its scroll state and placement flag stay
  * its own.
  */
+@Stable
 internal class ChatDraftState {
     var input by mutableStateOf("")
     var attachments by mutableStateOf<List<PendingImage>>(emptyList())
@@ -1233,7 +1223,6 @@ internal fun ChatScreen(
                 text = text,
                 rows = rows,
                 listState = listState,
-                transcriptPlaced = composer.transcriptPlaced,
                 follow = follow,
                 programmatic = programmatic,
                 pictureViewerUp = viewerUp,
@@ -1245,20 +1234,13 @@ internal fun ChatScreen(
                         expandedTurns + turn
                     }
                 },
-                input = composer.input,
-                onInputChange = { composer.input = it },
-                attachments = composer.attachments,
-                onRemoveImage = { id ->
-                    composer.attachments = composer.attachments.filterNot { it.id == id }
-                },
+                draft = composer.draft,
                 editing = editingPrompt != null,
                 editingPromptKey = editingPrompt?.prompt?.key,
                 onCancelEdit = ::cancelEdit,
                 composerFocus = composerFocus,
                 composerFocusTick = composerFocusTick,
                 onBeginEdit = ::beginEdit,
-                notice = composer.notice,
-                onDismissNotice = { composer.notice = null },
                 openSheet = openSheet,
                 onOpenSheet = { openSheet = it },
                 onCloseSheet = ::closeSheet,
@@ -1749,16 +1731,12 @@ private fun ChatPage(
     text: Strings,
     rows: List<TranscriptRow>,
     listState: LazyListState,
-    /** Whether the transcript has been put at its end for this conversation. */
-    transcriptPlaced: MutableState<Boolean>,
     follow: FollowTailController,
     programmatic: MutableState<Boolean>,
     expandedTurns: Set<Int>,
     onToggleTurn: (Int) -> Unit,
-    input: String,
-    onInputChange: (String) -> Unit,
-    attachments: List<PendingImage>,
-    onRemoveImage: (String) -> Unit,
+    /** The live draft. Only the composer reads its text and attachments. */
+    draft: ChatDraftState,
     /** Whether a prompt has been put back into the composer for editing. */
     editing: Boolean,
     /** The prompt whose card is being edited; everything below it is invalidated. */
@@ -1768,8 +1746,6 @@ private fun ChatPage(
     composerFocusTick: Int,
     /** Puts a prompt back into the composer; the ordinal locates its record for the fork. */
     onBeginEdit: (EditTarget) -> Unit,
-    notice: String?,
-    onDismissNotice: () -> Unit,
     /** Which composer menu or sheet is open, or null. Read by the chip that owns it. */
     openSheet: ComposerSheet?,
     onOpenSheet: (ComposerSheet) -> Unit,
@@ -1824,6 +1800,10 @@ private fun ChatPage(
         ScrollDismissKeyboardConnection { focusManager.clearFocus() }
     }
     val toasts = LocalPiToast.current
+    // Only the notice strip subscribes the page to a draft field; the typing and
+    // attachment lists are read inside [Composer], so a keystroke does not rebuild
+    // the transcript around it.
+    val notice = draft.notice
     // The toast capsule is anchored to this page's composer band while it is on
     // screen; once the page leaves, the provider's own window-inset fallback applies.
     DisposableEffect(toasts) {
@@ -1893,6 +1873,12 @@ private fun ChatPage(
     // One card per subject, computed here rather than inside the item so the list
     // measures one item per turn instead of one per message. See [transcriptCards].
     val cards = remember(drawn) { transcriptCards(drawn) }
+    // The transcript is laid out bottom-up: reverseLayout anchors item 0 to the
+    // composer's edge, so the keyboard can move the whole viewport by one layer
+    // translation while its content stays locked to it. The source order is
+    // therefore newest first; every chronological calculation below keeps using
+    // `cards` and its original index.
+    val visualCards = remember(cards) { cards.asReversed() }
     val invalidatedFrom = remember(cards, editingPromptKey) {
         firstInvalidatedCardIndex(cards, editingPromptKey)
     }
@@ -1931,44 +1917,11 @@ private fun ChatPage(
     // is the state it has, and the control's own gate (below) covers the one frame before
     // the new list has been measured.
     LaunchedEffect(state.sessionFile) {
-        // **Only for a conversation with nothing in it.** A transcript read from disk
-        // arrives with its messages and the follow lands the list at its end; jumping to
-        // item 0 as well put the reader at the top of the conversation a frame later —
-        // the "点开历史消息，闪一下又回到顶部" report.
-        if (state.items.isEmpty()) listState.scrollToItem(0)
-    }
-
-    // A transcript that arrives with messages opens at its **end**, before it is ever
-    // measured.
-    //
-    // The follow effect above is a coroutine: it runs after composition, and the list is
-    // laid out for the first time between the two — so a conversation opened from the
-    // history list drew its first question for one frame and replaced it with the last
-    // answer on the next. How long that frame lasts is the first layout of the whole
-    // transcript (every row measured, every formula's drawable attached), which is why
-    // the flash was long on the conversations worth opening and why opening one while
-    // the drawer was already sliding over it made it obvious. `requestScrollToItem`
-    // records the position and is applied by the next measure pass, so the frame that
-    // first draws the list already draws its end. It is a pre-measure request rather
-    // than a scroll, which is also why there is no animation to stand aside from.
-    //
-    // Once per conversation: the list state outlives the page (a look at the terminal
-    // disposes the page and not the state), and a reader who had scrolled up comes back
-    // to where they were rather than being put back at the tail.
-    if (!transcriptPlaced.value && cards.isNotEmpty()) {
-        SideEffect {
-            transcriptPlaced.value = true
-            listState.requestScrollToItem(
-                index = cards.lastIndex,
-                // Past the last card on purpose: the list clamps the request to its own
-                // furthest scroll position, and that is the one thing this code cannot
-                // compute — the end of the content is the last card's height plus its
-                // bottom padding, and neither is known before the first measure. A
-                // request for the last card's *top* would draw that card at the top and
-                // leave the rest below the fold, which is the jump this exists to avoid.
-                scrollOffset = TRANSCRIPT_END_REQUEST,
-            )
-        }
+        // The list is reverse-laid: item 0 is the newest card at the tail, so every
+        // conversation opens at its end without a pre-measure request or a follow
+        // coroutine. Resetting here only clears a position inherited from another
+        // conversation when the composer state is shared.
+        listState.scrollToItem(0)
     }
 
     // The composer band's insets: the objects here, their heights inside the layout
@@ -2025,86 +1978,13 @@ private fun ChatPage(
             // instead of at the top of the chip row, which is where the band's own edge used
             // to fall.
             val density = LocalDensity.current
-            // The transcript scrolls with the keyboard: its content padding is raised
-            // to the keyboard's destination at the first animated step, and the list
-            // itself is moved to keep its tail at the keyboard's edge. A layer
-            // translated instead moves rows that the list has no range to scroll — a
-            // short conversation was pushed off the top of the screen — and a
-            // translated copy is not the list's own layout (§7.1).
-            val imeTarget = WindowInsets.imeAnimationTarget
             val airPx = with(density) { BAND_AIR.roundToPx() }
+            val barsPx = barInsets.getBottom(density)
+            val restFootPx = composerFootPx(imePx = 0, barsPx = barsPx, airPx = airPx)
             var bandContentPx by remember { mutableIntStateOf(0) }
             var bandHeightPx by remember { mutableIntStateOf(0) }
-            var transcriptFootPx by remember { mutableStateOf<Int?>(null) }
-            // The live rise, for the jump-to-latest gate only; the scroll itself is
-            // driven by the frame-to-frame difference below.
-            val keyboardRisePx = remember { mutableFloatStateOf(0f) }
             val bottomStack: Dp = with(density) {
-                (bandContentPx + (transcriptFootPx ?: 0)).toDp()
-            }
-            val syncTranscriptFoot: () -> Unit = {
-                val barsPx = barInsets.getBottom(density)
-                val restFoot = composerFootPx(imePx = 0, barsPx = barsPx, airPx = airPx)
-                val targetFoot = composerFootPx(
-                    imePx = if (historyOpen) 0 else imeTarget.getBottom(density),
-                    barsPx = barsPx,
-                    airPx = airPx,
-                )
-                val liveFoot = composerFootPx(
-                    imePx = if (historyOpen) 0 else imeInsets.getBottom(density),
-                    barsPx = barsPx,
-                    airPx = airPx,
-                )
-                val nextFoot = nextTranscriptReserveFootPx(
-                    reservedFootPx = transcriptFootPx,
-                    targetFootPx = targetFoot,
-                    liveFootPx = liveFoot,
-                    restFootPx = restFoot,
-                )
-                if (transcriptFootPx != nextFoot) transcriptFootPx = nextFoot
-            }
-            // The list scrolls itself through the keyboard's rise. Every frame reads
-            // the keyboard's live foot and takes its difference from the previous
-            // frame's foot — positive while the keyboard rises, negative while it
-            // falls — and dispatches that as scroll when the transcript is following
-            // and the reader is not dragging. `dispatchRawDelta` cannot be called from
-            // a size callback (it starts a measure pass of its own and Compose refuses
-            // measure inside measure), so the live foot is observed here.
-            //
-            // The reading the difference is taken from is updated on every frame,
-            // following or not. A counter that added only what dispatchRawDelta
-            // returned was in step only with the path it was born on: a keyboard
-            // opened mid-conversation left it at zero while the reader scrolled to
-            // the tail, so on the close it asked for the whole rise again against a
-            // list that could not move, and the released padding snapped to the end
-            // instead of following. A per-frame difference has no history to lose
-            // and no claim to recompute (§7.1).
-            LaunchedEffect(listState, density, historyOpen) {
-                val keyboardScroll = TranscriptKeyboardScrollTracker()
-                snapshotFlow {
-                    val barsPx = barInsets.getBottom(density)
-                    val restFoot = composerFootPx(imePx = 0, barsPx = barsPx, airPx = airPx)
-                    val liveFoot = composerFootPx(
-                        imePx = if (historyOpen) 0 else imeInsets.getBottom(density),
-                        barsPx = barsPx,
-                        airPx = airPx,
-                    )
-                    KeyboardScrollFrame(
-                        liveFootPx = liveFoot,
-                        restFootPx = restFoot,
-                        following = follow.follows,
-                        scrolling = listState.isScrollInProgress,
-                    )
-                }.collect { frame ->
-                    keyboardRisePx.value =
-                        transcriptKeyboardScrollPx(frame.liveFootPx, frame.restFootPx).toFloat()
-                    val delta = keyboardScroll.onFrame(
-                        liveFootPx = frame.liveFootPx,
-                        following = frame.following,
-                        scrolling = frame.scrolling,
-                    )
-                    if (delta != 0) listState.dispatchRawDelta(delta.toFloat())
-                }
+                (bandContentPx + restFootPx).toDp()
             }
             Box(
                 Modifier
@@ -2211,6 +2091,18 @@ private fun ChatPage(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    // The viewport keeps the window's full height and is
+                                    // translated as a whole by the live keyboard rise.
+                                    // Because the list is reverse-laid its tail is pinned
+                                    // to the bottom padding, which contains only the
+                                    // resting composer foot. Both move on the platform's
+                                    // single inset clock: no contentPadding change, no
+                                    // dispatchRawDelta, no second scroll clock.
+                                    .transcriptKeyboardLift(
+                                        ime = imeInsets,
+                                        bars = barInsets,
+                                        liftByIme = !historyOpen,
+                                    )
                                     // The transcript is the only thing in the page's
                                     // backdrop. The layer lives on the `BoxWithConstraints`
                                     // above, so the empty state is recorded too; the
@@ -2258,11 +2150,10 @@ private fun ChatPage(
                                     // the reason a scroll must still be able to put that
                                     // row under the fade.
                                     top = 10.dp + headerSpace,
-                                    // One line of the body style's air, and nothing
-                                    // else: the composer is a band in this page's
-                                    // column now rather than a panel over the list, so
-                                    // the list's own box already ends above it. The
-                                    // measured height the floating panel needed is gone.
+                                    // The resting composer and one line of air. The
+                                    // keyboard's travel is not part of this padding: it
+                                    // moves the viewport's placement, so the padding
+                                    // never changes during an IME animation.
                                     bottom = TRANSCRIPT_TAIL_SPACE + bottomStack,
                                 ),
                                 // No uniform gap. See `rowGap`: the space between two rows is
@@ -2270,12 +2161,61 @@ private fun ChatPage(
                                 // for every pair is what made a prompt, its band, its steps
                                 // and its answer read as one undifferentiated stream.
                                 verticalArrangement = Arrangement.spacedBy(0.dp),
+                                reverseLayout = true,
                             ) {
+                                if (state.isCompacting) {
+                                    // A labelled pill rather than a spinner: it says
+                                    // *what* is running as well as *that* something is,
+                                    // and it is the same shape the tool rows wear while
+                                    // they have not come back yet.
+                                    item(key = "compacting") {
+                                        ChatStatusPill(
+                                            label = text.chat.compacting,
+                                            tone = ChatTone.Live,
+                                            modifier = Modifier.padding(top = MODULE_GAP),
+                                        )
+                                    }
+                                }
+                                // The breathing dot that fills the silence after a prompt
+                                // has gone out and before the first thinking/text/tool
+                                // fragment arrives. Source index 0 is the visual bottom in
+                                // a reverse list, so it precedes the newest card here;
+                                // while hidden it measures zero and costs nothing.
+                                item(key = "waiting-reply") {
+                                    AnimatedVisibility(
+                                        visible = awaitingFirstReply,
+                                        enter = fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                                            scaleIn(
+                                                initialScale = 0.94f,
+                                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.24f),
+                                            ),
+                                        exit = fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                            scaleOut(
+                                                targetScale = 0.96f,
+                                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.18f),
+                                            ),
+                                        label = "waitingReplyVisibility",
+                                    ) {
+                                        // No fillMaxWidth: the enter/exit scale is centred on this
+                                        // box, so a full-width box pulled the dot toward the middle
+                                        // of the screen instead of scaling the 10dp dot in place.
+                                        Box(
+                                            Modifier.padding(
+                                                start = ANSWER_CARD_INSET,
+                                                top = PROMPT_GAP,
+                                                bottom = 4.dp,
+                                            ),
+                                        ) {
+                                            WaitingReplyIndicator(label = text.chat.waitingReply)
+                                        }
+                                    }
+                                }
                                 itemsIndexed(
-                                    items = cards,
+                                    items = visualCards,
                                     key = { _, card -> card.key },
                                     contentType = { _, card -> card is TranscriptCard.Prompt },
-                                ) { index, card ->
+                                ) { visualIndex, card ->
+                                    val index = cards.lastIndex - visualIndex
                                     // No `animateItem` here, and that is a fix rather
                                     // than an omission. `Modifier.animateItem` replays
                                     // its appearance animation **every time an item
@@ -2372,53 +2312,6 @@ private fun ChatPage(
                                         }
                                     }
                                 }
-                                // The breathing dot that fills the silence after a prompt
-                                // has gone out and before the first thinking/text/tool
-                                // fragment arrives. It is one permanently keyed item so
-                                // AnimatedVisibility can play its exit; when hidden it
-                                // measures zero and costs nothing.
-                                item(key = "waiting-reply") {
-                                    AnimatedVisibility(
-                                        visible = awaitingFirstReply,
-                                        enter = fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                                            scaleIn(
-                                                initialScale = 0.94f,
-                                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.24f),
-                                            ),
-                                        exit = fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                                            scaleOut(
-                                                targetScale = 0.96f,
-                                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.18f),
-                                            ),
-                                        label = "waitingReplyVisibility",
-                                    ) {
-                                        // No fillMaxWidth: the enter/exit scale is centred on this
-                                        // box, so a full-width box pulled the dot toward the middle
-                                        // of the screen instead of scaling the 10dp dot in place.
-                                        Box(
-                                            Modifier.padding(
-                                                start = ANSWER_CARD_INSET,
-                                                top = PROMPT_GAP,
-                                                bottom = 4.dp,
-                                            ),
-                                        ) {
-                                            WaitingReplyIndicator(label = text.chat.waitingReply)
-                                        }
-                                    }
-                                }
-                                if (state.isCompacting) {
-                                    // A labelled pill rather than a spinner: it says
-                                    // *what* is running as well as *that* something is,
-                                    // and it is the same shape the tool rows wear while
-                                    // they have not come back yet.
-                                    item(key = "compacting") {
-                                        ChatStatusPill(
-                                            label = text.chat.compacting,
-                                            tone = ChatTone.Live,
-                                            modifier = Modifier.padding(top = MODULE_GAP),
-                                        )
-                                    }
-                                }
                             }
                         }
 
@@ -2438,11 +2331,6 @@ private fun ChatPage(
                     hasCards = cards.isNotEmpty(),
                     follow = follow,
                     programmatic = programmatic,
-                    // The raised foot leaves `canScrollForward` true for the whole rise
-                    // even while the list is exactly following it. The jump control asks
-                    // this rather than reading a keyboard scroll as a reader shortfall;
-                    // a reader who scrolls away turns `follows` off and gets it back.
-                    keyboardScrolling = { follow.follows && keyboardRisePx.value > 0f },
                     label = text.chat.jumpToLatest,
                     bandHeightPx = { bandHeightPx },
                     modifier = Modifier.align(Alignment.BottomEnd),
@@ -2535,7 +2423,6 @@ private fun ChatPage(
                     .onSizeChanged {
                         bandHeightPx = it.height
                         toasts?.setAnchor(it.height.toFloat())
-                        syncTranscriptFoot()
                     }
                     // The drawer is a page of its own while it is out: its search
                     // field and the rename dialog raise the keyboard over the
@@ -2564,10 +2451,9 @@ private fun ChatPage(
                             bandContentPx = it.height
                             if (follow.follows && !listState.isScrollInProgress) {
                                 val count = listState.layoutInfo.totalItemsCount
-                                if (count > 0) listState.requestScrollToItem(count - 1, TRANSCRIPT_END_REQUEST)
+                                if (count > 0) listState.requestScrollToItem(0, 0)
                             }
                         }
-                        syncTranscriptFoot()
                     },
             ) {
             // The notices are driven by the **live** flags and drawn from the last value each
@@ -2644,7 +2530,7 @@ private fun ChatPage(
                         text = message,
                         tone = ChatTone.Accent,
                         icon = MiuixIcons.Info,
-                        onClick = onDismissNotice,
+                        onClick = { draft.notice = null },
                     )
                 }
             }
@@ -2660,10 +2546,7 @@ private fun ChatPage(
                     }
                 },
                 text = text,
-                value = input,
-                onValueChange = onInputChange,
-                attachments = attachments,
-                onRemoveImage = onRemoveImage,
+                draft = draft,
                 editing = editing,
                 onCancelEdit = onCancelEdit,
                 focusRequester = composerFocus,
@@ -2702,7 +2585,7 @@ private fun ChatPage(
                     // is what the reader is looking at, and overwriting it would be a
                     // second surprise on top of the first.
                     session.abort { dropped ->
-                        if (input.isBlank()) onInputChange(dropped)
+                        if (draft.input.isBlank()) draft.input = dropped
                     }
                 },
             )
@@ -2907,8 +2790,6 @@ private fun JumpToLatestControl(
     hasCards: Boolean,
     follow: FollowTailController,
     programmatic: MutableState<Boolean>,
-    /** True while the keyboard's own scroll is still catching up with its range. */
-    keyboardScrolling: () -> Boolean = { false },
     label: String,
     /**
      * The band's measured height in pixels, as a reader rather than a value.
@@ -2932,8 +2813,8 @@ private fun JumpToLatestControl(
             revealed = false
             return@LaunchedEffect
         }
-        snapshotFlow { listState.canScrollForward && !keyboardScrolling() }.collectLatest { canScrollForward ->
-            if (!canScrollForward) {
+        snapshotFlow { listState.canScrollBackward }.collectLatest { hasOlderAbove ->
+            if (!hasOlderAbove) {
                 revealed = false
             } else {
                 delay(JUMP_TO_LATEST_REVEAL_MILLIS)
@@ -4540,76 +4421,39 @@ internal fun composerFootPx(imePx: Int, barsPx: Int, airPx: Int): Int =
     maxOf(imePx, barsPx) + airPx
 
 /**
- * The foot the transcript's content padding reserves this frame.
+ * How far the reverse-laid transcript viewport moves up with the keyboard.
  *
- * The list scrolls itself through the keyboard's rise, so its viewport needs the
- * destination's range from the first animated step: a growing keyboard raises the
- * reserved foot to [targetFootPx] at once, and the live inset is compared with the
- * reserved one on every frame. The foot cannot drop when the target returns to rest,
- * because the list is still scrolled up by the old range — dropping it would clamp the
- * scroll before the return trip. It is released only once [liveFootPx] reaches
- * [restFootPx]. [reservedFootPx] is null before the first measurement.
+ * The composer's foot is `max(ime, bars) + air`. With the keyboard at rest that is
+ * `bars + air`; while it rises the extra distance is exactly `ime - bars`, and a
+ * keyboard shorter than the navigation strip contributes nothing. This is read in
+ * placement, from the same live inset the composer's own `bandBottom` reads, so both
+ * have one clock and one rounding. No target inset, scroll delta or padding rewrite
+ * is involved: the list keeps its resting viewport height and tail padding.
  */
-internal fun nextTranscriptReserveFootPx(
-    reservedFootPx: Int?,
-    targetFootPx: Int,
-    liveFootPx: Int,
-    restFootPx: Int,
-): Int = when {
-    reservedFootPx == null -> maxOf(targetFootPx, restFootPx)
-    targetFootPx > reservedFootPx -> targetFootPx
-    liveFootPx <= restFootPx -> restFootPx
-    else -> reservedFootPx
-}
+internal fun transcriptKeyboardLiftPx(imePx: Int, barsPx: Int, liftByIme: Boolean = true): Int =
+    if (liftByIme) (imePx - barsPx).coerceAtLeast(0) else 0
 
 /**
- * The live keyboard rise above the resting foot.
+ * Moves the whole transcript viewport with the keyboard in the placement pass.
  *
- * Used only as the "keyboard is in motion" reading for the jump-to-latest gate:
- * `follow.follows && rise > 0`, because the raised range leaves `canScrollForward`
- * true on a list that is exactly following it. The scroll itself is driven by
- * [TranscriptKeyboardScrollTracker]'s frame-to-frame foot differences.
+ * The list is reverse-laid, so its tail is anchored to the bottom content padding
+ * (`bandContent + restFoot + tail`) and the top of the viewport can be translated
+ * upward without losing any rows: the part that leaves below the window is already
+ * behind the composer band. `offset` changes placement only, so the unchanged
+ * constraints keep every LazyColumn row measured and composed once per data change;
+ * reading [WindowInsets] in this lambda keeps IME frames out of composition.
  */
-internal fun transcriptKeyboardScrollPx(liveFootPx: Int, restFootPx: Int): Int =
-    (liveFootPx - restFootPx).coerceAtLeast(0)
-
-/**
- * One frame's reading of the transcript's keyboard scroll.
- *
- * [liveFootPx] is the keyboard's present edge, [restFootPx] its resting edge;
- * [following] and [scrolling] are read in the same snapshot so the frame is one
- * consistent reading rather than three separate callbacks.
- */
-private data class KeyboardScrollFrame(
-    val liveFootPx: Int,
-    val restFootPx: Int,
-    val following: Boolean,
-    val scrolling: Boolean,
-)
-
-/**
- * Turns one frame's live keyboard foot into the scroll delta for the transcript.
- *
- * Every reading is stored whether the transcript is following or not, and the delta
- * is the difference between two consecutive readings of the same value. There is no
- * total to get out of step with the path: a keyboard opened mid-conversation leaves
- * its reading here like any other, and a reader who scrolls to the tail under an open
- * keyboard simply finds the next difference is the small step down that closes it.
- *
- * Returns zero while not following or while a reader's own scroll is in progress.
- * Positive while the keyboard rises (content moves up with it), negative while it
- * falls. The caller feeds the result to `LazyListState.dispatchRawDelta`, which
- * clamps at the list's own bounds.
- */
-internal class TranscriptKeyboardScrollTracker {
-    private var previousLiveFootPx: Int? = null
-
-    fun onFrame(liveFootPx: Int, following: Boolean, scrolling: Boolean): Int {
-        val previous = previousLiveFootPx
-        previousLiveFootPx = liveFootPx
-        if (previous == null || !following || scrolling) return 0
-        return liveFootPx - previous
-    }
+private fun Modifier.transcriptKeyboardLift(
+    ime: WindowInsets,
+    bars: WindowInsets,
+    liftByIme: Boolean,
+): Modifier = offset {
+    val lift = transcriptKeyboardLiftPx(
+        imePx = ime.getBottom(this),
+        barsPx = bars.getBottom(this),
+        liftByIme = liftByIme,
+    )
+    IntOffset(0, -lift)
 }
 
 /**
@@ -5679,10 +5523,7 @@ private fun Composer(
     /** Where the field's top edge sits, so the band can anchor its rank there. */
     onFieldTop: (LayoutCoordinates) -> Unit,
     text: Strings,
-    value: String,
-    onValueChange: (String) -> Unit,
-    attachments: List<PendingImage>,
-    onRemoveImage: (String) -> Unit,
+    draft: ChatDraftState,
     /** Whether the composer is holding a prompt that is being modified. */
     editing: Boolean,
     onCancelEdit: () -> Unit,
@@ -5713,6 +5554,14 @@ private fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
+    // Read here, in the composer's own restart scope: a typed character invalidates
+    // this card only, not the transcript, header or drawer that share the page.
+    val value = draft.input
+    val onValueChange: (String) -> Unit = { draft.input = it }
+    val attachments = draft.attachments
+    val onRemoveImage: (String) -> Unit = { id ->
+        draft.attachments = draft.attachments.filterNot { it.id == id }
+    }
     // The saved configuration, collected so the model chip follows a change made
     // on the settings page. A plain read of the store here was the report that
     // "changing the model on the model page does not change the chat page": the
@@ -6905,19 +6754,6 @@ private const val REASONING_REVEAL_MILLIS = 240L
  */
 private val TRANSCRIPT_TAIL_SPACE = 26.dp
 
-/**
- * How far past the last card a first frame asks to be scrolled, in pixels.
- *
- * `requestScrollToItem` takes a pixel offset into the item it names, and the truthful
- * offset — the one that puts the content's end on the viewport's end — needs the last
- * card's height and the list's bottom padding, neither of which exists before the first
- * measure. A request past the end is clamped to the list's own furthest position, so the
- * number only has to be larger than any transcript: 100,000 px is ~38,000dp, three
- * hundred screens of a 26sp line. It is not an offset the list can honour, which is the
- * point.
- */
-private const val TRANSCRIPT_END_REQUEST = 100_000
-
 /** Follow the measured end, including layout changes that arrive after the last token. */
 @Composable
 private fun FollowTranscriptEnd(
@@ -6931,10 +6767,9 @@ private fun FollowTranscriptEnd(
         snapshotFlow {
             val info = listState.layoutInfo
             if (follow.follows && !programmatic.value && !listState.isScrollInProgress) {
-                // Total item height, not `canScrollForward`: that flag also flips
-                // when the composer's keyboard inset grows the list's bottom padding,
-                // and treating that as new answer content requested the end on every
-                // frame of the keyboard animation.
+                // The reverse list's tail is index 0. Item count and visible heights
+                // change when a message arrives or an answer grows; the keyboard moves
+                // the viewport's placement, so it changes neither reading.
                 info.totalItemsCount to info.visibleItemsInfo.sumOf { it.size }
             } else {
                 null
@@ -6943,9 +6778,9 @@ private fun FollowTranscriptEnd(
             val info = listState.layoutInfo
             if (signature != null && info.totalItemsCount > 0 &&
                 follow.follows && !programmatic.value && !listState.isScrollInProgress &&
-                listState.canScrollForward
+                listState.canScrollBackward
             ) {
-                listState.requestScrollToItem(info.totalItemsCount - 1, TRANSCRIPT_END_REQUEST)
+                listState.requestScrollToItem(0, 0)
             }
         }
     }
@@ -6978,7 +6813,7 @@ private fun ResumeFollowAtBottom(
         snapshotFlow {
             val info = listState.layoutInfo
             val atRestAtBottom = !follow.follows && !programmatic.value &&
-                !listState.isScrollInProgress && !listState.canScrollForward
+                !listState.isScrollInProgress && !listState.canScrollBackward
             if (atRestAtBottom) {
                 info.totalItemsCount to info.visibleItemsInfo.sumOf { it.size }
             } else {
@@ -6988,7 +6823,7 @@ private fun ResumeFollowAtBottom(
             if (signature != null) {
                 delay(FOLLOW_RESUME_MILLIS)
                 if (!follow.follows && !programmatic.value &&
-                    !listState.isScrollInProgress && !listState.canScrollForward
+                    !listState.isScrollInProgress && !listState.canScrollBackward
                 ) {
                     follow.enable()
                 }

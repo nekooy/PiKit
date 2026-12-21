@@ -65,6 +65,7 @@ import android.util.Log
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -240,6 +241,11 @@ internal object MathCache {
             outcome.getOrNull()?.let { formula ->
                 measured[cacheKey] = formula
                 versions.getOrPut(cacheKey) { mutableIntStateOf(0) }.intValue += 1
+                // The write is on the typesetting worker, not the main snapshot's
+                // applier. Without an explicit apply notification a block that already
+                // composed with version 0 can keep its LaTeX-source fallback forever;
+                // the formula itself is cached, but nothing invalidates the composition.
+                Snapshot.sendApplyNotifications()
             } ?: Log.w("PiKit", "formula not typeset, drawn as its source: $body", outcome.exceptionOrNull())
             // Woken either way: a formula the renderer refuses must not hold a prefetch.
             waiting.remove(cacheKey)?.complete(Unit)

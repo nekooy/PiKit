@@ -23,6 +23,7 @@ import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,7 +105,7 @@ fun PiPage(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     /**
-     * Whether the scroll region has content above its viewport — Miuix's
+     * Reads whether the scroll region has content above its viewport — Miuix's
      * `listState.canScrollBackward`.
      *
      * This drives the background band and nothing else. The bar's controls are glass
@@ -116,9 +117,13 @@ fun PiPage(
      * also report their actual elastic translation via [LocalPiPageOverscroll], so an
      * upward pull that passes under the bar is covered during the spring back. `false`
      * is the default for a fixed viewport such as the terminal, which keeps the band off
-     * entirely.
+     * entirely. Pass a lambda rather than a Boolean computed at the call site:
+     * `canScrollBackward` reads the raw scroll offset, so passing
+     * `pageScroll.canScrollBackward` as a value subscribed every settings page's
+     * composition to every frame of a scroll. The lambda is evaluated inside a
+     * computed state, which only invalidates the bar when the Boolean changes.
      */
-    contentScrolled: Boolean = false,
+    contentScrolled: () -> Boolean = { false },
     contentScrollsUnderBar: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
     /**
@@ -163,8 +168,11 @@ fun PiPage(
     // Clamped to a Boolean inside `computedStateOf`: the overscroll report arrives on every
     // frame of a drag and of the spring back, and reading the number here would recompose the
     // whole page frame by frame for a value that is only compared with -1f.
-    val barOverlapped by remember(contentScrolled, contentScrollsUnderBar) {
-        computedStateOf { contentScrolled || (contentScrollsUnderBar && bodyOverscroll < -1f) }
+    val latestContentScrolled = rememberUpdatedState(contentScrolled)
+    val barOverlapped by remember(contentScrollsUnderBar) {
+        computedStateOf {
+            latestContentScrolled.value() || (contentScrollsUnderBar && bodyOverscroll < -1f)
+        }
     }
     // Kept as a `State` and read inside the library's own layer block, which is where
     // `backgroundAlpha` is consumed: unwrapping it here recomposed the page and its bar on

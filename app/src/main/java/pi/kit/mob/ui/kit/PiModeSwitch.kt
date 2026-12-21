@@ -45,9 +45,9 @@ import androidx.compose.ui.unit.dp
 import pi.kit.mob.data.AgentMode
 import pi.kit.mob.locales.Strings
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRowDefaults
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
@@ -86,7 +86,7 @@ fun PiModeSwitch(
      * missing backdrop (Android below 33) keeps the opaque capsule below as the
      * fallback.
      */
-    backdrop: LayerBackdrop? = null,
+    backdrop: Backdrop? = null,
 ) {
     val haptics = LocalPiHaptics.current
     // The library's segmented row draws the chosen label in `subtitle` and the other in

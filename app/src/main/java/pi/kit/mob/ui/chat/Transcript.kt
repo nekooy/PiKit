@@ -17,8 +17,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -37,7 +35,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -91,14 +88,16 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * One reading of the list's scroll state.
  *
- * [atBottom] is `!canScrollForward` rather than "the last index is visible": a
+ * The transcript is laid out in reverse: index 0 is the newest card at the visual
+ * bottom. `canScrollBackward` is therefore the honest test of "there are older rows
+ * above the viewport", and `!canScrollBackward` means the list rests on its tail.
  * LazyColumn reports the last item's *index*, and the row an answer is streaming into
  * changes height on every token — so an index test says "at the bottom" while a third
  * of the reply is still below the fold. The offset test is the honest one.
  */
 internal data class FollowScrollEvent(
     val scrolling: Boolean,
-    /** `!LazyListState.canScrollForward`, i.e. the viewport shows the end. */
+    /** `!LazyListState.canScrollBackward`, i.e. the reverse-laid viewport is at its tail. */
     val atBottom: Boolean,
     /**
      * True for the frames this app's own `scrollToItem` owns. A programmatic
@@ -250,15 +249,15 @@ internal fun rememberFollowTail(
     val controller = remember { FollowTailController(FollowTailState()) }
     LaunchedEffect(listState) {
         snapshotFlow {
-            Triple(listState.isScrollInProgress, listState.canScrollForward, programmatic.value)
+            Triple(listState.isScrollInProgress, listState.canScrollBackward, programmatic.value)
         }
             .distinctUntilChanged()
-            .collect { (scrolling, canScrollForward, ours) ->
+            .collect { (scrolling, canScrollBackward, ours) ->
                 controller.apply(
                     controller.asState.value.onScroll(
                         FollowScrollEvent(
                             scrolling = scrolling,
-                            atBottom = !canScrollForward,
+                            atBottom = !canScrollBackward,
                             programmatic = ours,
                         ),
                     ),
@@ -271,98 +270,23 @@ internal fun rememberFollowTail(
 /**
  * Puts the end of the transcript on screen.
  *
- * `scrollToItem(last)` is the obvious call and it is *not* this one: it brings
- * the last item to the **top** of the viewport, so an answer taller than the
- * screen — which is every answer to a real question — was left with its first
- * line at the top and the rest of it below the fold. That is the reader's report
- * that the jump-to-latest button "does not go to the latest".
- *
- * ## One movement, and only ever downwards
- *
- * The animated case used to be `animateScrollToItem(last)` followed by an
- * `animateScrollBy` for the leftover, and that is *two* movements in opposite
- * directions whenever the last item is taller than the viewport: the first brings
- * the item's top into view, which from just above the tail is **upwards**, and the
- * second slides back **down**. The reader's report was exactly that — "it goes up,
- * then down, and does not reach the bottom, and the button stays on screen" — and
- * the button stayed because the second distance had been measured before the first
- * animation's layout had settled.
- *
- * So the distance is measured *once*, from the current position, and the whole
- * move is one `animateScrollBy` over it. The only snap left is the one that brings
- * the end into the viewport at all when it is far off screen: that is a single
- * jump in the direction the reader asked for, and it is what `animateScrollToItem`
- * itself does internally before it animates the rest.
- *
- * [itemCount] is the caller's own row count, needed because `layoutInfo` is empty
- * until the first layout pass — a conversation restored from a session file is
- * scrolled to its end before it has ever been measured. The two are combined rather
- * than one being trusted: the count the caller knows reaches a list that has not
- * been laid out, and `layoutInfo` is the truth once it has.
+ * The transcript is reverse-laid, so index 0 already carries the newest card's
+ * bottom edge to the list's bottom padding. There is no leftover distance to probe
+ * and no second movement: `animateScrollToItem(0)` travels monotonically to the
+ * tail, and `scrollToItem(0)` is the exact settled position. The previous
+ * `scrollToItem(last) + scrollBy(END_PROBE)` measured the forward list's two
+ * paddings and then chased the result for three frames; reversing the layout makes
+ * the tail the origin instead of a coordinate derived from measured heights.
  */
 internal suspend fun LazyListState.scrollToEnd(itemCount: Int, animate: Boolean) {
     val count = maxOf(itemCount, layoutInfo.totalItemsCount)
     if (count <= 0) return
-
-    // Start from the last item, which is all a list that has never been measured
-    // can act on: `scrollBy` can only move a list that knows its own bounds, and a
-    // conversation restored from a session file is scrolled to its end before it has
-    // ever been laid out.
-    scrollToItem(count - 1)
-
-    // What "the end" *is*, asked of the list rather than computed from it.
-    //
-    // This is the bug behind "I tap the button and the button is still there". The
-    // distance used to be arithmetic — `last.offset + last.size + afterContentPadding
-    // - viewportSize.height` — and it disagreed with the list's own answer by exactly
-    // two content paddings. Measured while an answer streamed on the Medium_Phone
-    // AVD: `visible=1@-2962+3667 viewport=810 afterPad=105 canFwd=true`, where that
-    // formula gives 0 and the list still said it could scroll forward. `scrollBy`
-    // returns the delta it actually consumed and clamps at the list's own bounds, so
-    // it cannot disagree with `canScrollForward`: one measure pass produces both.
-    val remaining = scrollBy(END_PROBE)
-
-    if (animate && remaining > 0f) {
-        // Back to where the reader was, then travel the whole distance with one
-        // animation. The two calls are in the same frame with no suspension point
-        // between them, so nothing is drawn in between — the same reason the snap
-        // below can be two calls and still be one visible move. Animating to the last
-        // item's *top* instead is what earlier produced an up-then-down motion.
-        scrollBy(-remaining)
-        animateScrollBy(remaining)
-    }
-
-    settle()
-}
-
-/**
- * Finishes the move once the content has had a frame to lay itself out.
- *
- * A streamed token changes the text before it changes the layout, so a jump that
- * arrived together with one ends short by that token's height — and once the answer
- * stops there is no next token to correct it. Waiting a frame and re-asking is the
- * whole fix; bounded because a transcript that keeps growing is the follow rule's
- * job, and that runs again on the next token anyway.
- */
-private suspend fun LazyListState.settle() {
-    var frames = 0
-    while (frames < SETTLE_FRAMES) {
-        withFrameNanos { }
-        if (scrollBy(END_PROBE) <= 0f) return
-        frames++
+    if (animate) {
+        animateScrollToItem(0)
+    } else {
+        scrollToItem(0)
     }
 }
-
-/**
- * A scroll large enough to reach the end of any transcript, whatever it holds.
- *
- * `scrollBy` clamps at the list's own bounds, so this doubles as the measurement:
- * what it returns *is* the distance that was left.
- */
-private const val END_PROBE = 1_000_000f
-
-/** How many frames [settle] may spend catching up with content that grew under it. */
-private const val SETTLE_FRAMES = 3
 
 /** What the fold chip shows about the turn it hides. */
 internal data class TurnSummaryData(

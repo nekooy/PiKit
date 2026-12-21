@@ -140,7 +140,7 @@ import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.icon.extended.Unpin
 import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
-import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -1597,9 +1597,9 @@ private fun ConversationRow(
     // so a date under a Chinese interface reads as Chinese.
     val formatter = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val haptics = LocalPiHaptics.current
-    var rowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val rowCoords = remember { LayoutCoordinatesHolder() }
     val hold: () -> Unit = {
-        val bounds = rowCoords?.takeIf { it.isAttached }?.boundsInWindow()
+        val bounds = rowCoords.value?.takeIf { it.isAttached }?.boundsInWindow()
         if (bounds != null && !bounds.isEmpty) {
             haptics.hold()
             onMenu(bounds)
@@ -1619,11 +1619,14 @@ private fun ConversationRow(
         Box(
             Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { rowCoords = it }
-                // The row's fill and its clip are one continuous-corner surface, like the
-                // cards beside it; `RoundedCornerShape` here drew a circular corner on a
-                // list whose every other shape is a squircle (docs/UI.md, *Shapes*).
-                .squircleSurface(
+                .onGloballyPositioned { rowCoords.value = it }
+                // The row only paints a fill: nothing inside it reaches the corners, and
+                // the press indication is off. `squircleBackground` returns this modifier
+                // untouched for the transparent rows and otherwise draws the same
+                // continuous-corner fill without an offscreen clip layer. `squircleSurface`
+                // built a full-width RuntimeShader mask for every visible row on every
+                // scroll frame, highlighted or not.
+                .squircleBackground(
                     // Two ways to be "the row in question", and one fill for both: the
                     // conversation the page behind is showing, and the row whose actions
                     // are open. The second is the one the menu needs — a panel that
@@ -1779,6 +1782,11 @@ private fun ConversationRow(
         }
 
     }
+}
+
+/** One measured node, read only when a gesture needs it — never a composition input. */
+private class LayoutCoordinatesHolder {
+    var value: LayoutCoordinates? = null
 }
 
 /**

@@ -35,6 +35,7 @@ import pi.kit.mob.data.PiSettings
 import pi.kit.mob.data.ThemeMode
 import top.yukonga.miuix.kmp.basic.TextFieldColors
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
@@ -388,7 +389,7 @@ object PiGlass {
          * passes [PiSceneBackdrop.current] because it floats above the page that owns
          * the body.
          */
-        backdrop: LayerBackdrop? = LocalPiBackdrop.current,
+        backdrop: Backdrop? = LocalPiBackdrop.current,
     ): Modifier {
         val dark = MiuixTheme.colorScheme.background.luminance() < DARK_BASE_LUMINANCE
         return Modifier.glassPanel(
@@ -423,7 +424,7 @@ object PiGlass {
 fun Modifier.piGlass(
     shape: Shape,
     alpha: Float = 1f,
-    backdrop: LayerBackdrop? = LocalPiBackdrop.current,
+    backdrop: Backdrop? = LocalPiBackdrop.current,
 ): Modifier =
     this.then(PiGlass.panel(shape, alpha, backdrop))
 
@@ -433,7 +434,7 @@ fun Modifier.piGlass(
  * `null` outside a page that provides one, or on a device without runtime shaders;
  * [PiGlass.panel] reads that as "draw the opaque fallback".
  */
-val LocalPiBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+val LocalPiBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 /**
  * The page's **scene** recording, published upward for the one floating control that
@@ -447,18 +448,25 @@ val LocalPiBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
  */
 @Stable
 class PiSceneBackdrop {
-    private val layers = mutableListOf<LayerBackdrop>()
+    private val layers = mutableListOf<PiBackdrop>()
 
-    var current: LayerBackdrop? by mutableStateOf(null)
+    var current: PiBackdrop? by mutableStateOf(null)
         private set
 
-    internal fun attach(layer: LayerBackdrop) {
+    /**
+     * Raised while a toast is asking this scene to be its glass ground. Read in the
+     * popup host's draw phase, so a toast opening without a menu still records the
+     * scene once instead of sampling an empty layer.
+     */
+    internal var toastVisible: Boolean by mutableStateOf(false)
+
+    internal fun attach(layer: PiBackdrop) {
         layers.remove(layer)
         layers.add(layer)
         current = layer
     }
 
-    internal fun detach(layer: LayerBackdrop) {
+    internal fun detach(layer: PiBackdrop) {
         layers.remove(layer)
         current = layers.lastOrNull()
     }

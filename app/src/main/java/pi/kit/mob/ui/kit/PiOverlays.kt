@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -639,6 +640,7 @@ fun PiToastProvider(content: @Composable () -> Unit) {
         )
 
         val message = current
+        SideEffect { scene.toastVisible = message != null }
         // One timer per message: the token is in the key, so a second message restarts
         // the countdown instead of inheriting the rest of the first one's.
         LaunchedEffect(message?.token) {

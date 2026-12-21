@@ -80,7 +80,7 @@ internal fun SearchPage(
         title = text.settings.searchTitle,
         subtitle = text.settings.searchPageSubtitle,
         onBack = onBack,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
         // The two provider questions and the reset confirmation, in the page's own
         // backdrop: written after the `PiPage` call they would be opaque windows.
         overlay = {

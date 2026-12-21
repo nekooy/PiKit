@@ -160,8 +160,12 @@ that cut the last card in two (§13, *The window's last pixels*).
 - **The chat page draws its own frame** — no `PiPage`, two floating capsules over a
   transcript that runs under them (§13, *Navigation*). That is the one documented
   exception, not a licence for a second page to invent a bar.
-- **A scrolling page reports `contentScrolled = scroll.canScrollBackward` to
-  `PiPage`.** That value drives the bar's background band and nothing else: every
+- **A scrolling page reports `contentScrolled = { scroll.canScrollBackward }` to
+  `PiPage`.** Pass a lambda, never an eagerly computed `Boolean`: in the former form
+  every scroll frame invalidated the page's composition because `canScrollBackward`
+  reads the raw offset. `PiPage` evaluates it inside `computedStateOf`, which only
+  invalidates the bar when the Boolean actually changes. It drives the bar's
+  background band and nothing else: every
   control in the bar — the back arrow and the action pills — is glass from the first
   frame, the same control whether the page is at rest or scrolled. `PiPage` reports the
   bar as always scrolled to Miuix and hands the real scroll state to `backgroundAlpha`,
@@ -304,10 +308,13 @@ ControlChip(
   or button, its actual bounds are the collapsed end of the transition.
 - **`PiPopupMenu(show, onDismissRequest, anchor, placement) { PiMenuRow(…) }`** is
   written at the same call site and *registers* into `PiPopupHostProvider`, which the
-  page provides around its scene. The host records the scene (body and chrome), then
-  draws menus in a separate full-window sibling. Chrome still samples the inner body
-  layer, never the scene that contains it (red line 1). The conversation and history
-  drawer share this host so a drawer menu is above the translated chat card too.
+  page provides around its scene. While a menu is open or leaving, the host records
+  the scene (body and chrome), then draws menus in a separate full-window sibling.
+  The scene recorder is idle when no menu or toast needs it, so scrolling copies no
+  unread scene layer; `PiBackdrop` reads that demand in draw and renders the same
+  glass. Chrome still samples the inner body layer, never the scene that contains it
+  (red line 1). The conversation and history drawer share this host so a drawer menu
+  is above the translated chat card too.
   Do not draw an unhosted menu in place: a list item offers unbounded height.
 - **Point and row context menus** use `Auto`: Miuix's logical-end fit against safe
   window bounds. The panel pops out of its anchor at 86% of its settled size, grows
@@ -414,8 +421,10 @@ second circle around `MiuixIcons.Ok`.
 delete and mode questions are glass over the drawer rather than opaque windows: a
 glass dialog draws in the root Scaffold, so it is outside the layer it samples.
 The toast capsule is real glass: `PiToastProvider` keeps a
-`PiSceneBackdrop` relay, every `PiPopupHostProvider` publishes the scene layer it already
-records for its menus into it, and the capsule draws `PiGlass.panel` over that layer. It
+`PiSceneBackdrop` relay, every `PiPopupHostProvider` publishes the scene layer it
+records on demand for menus into it, and the capsule draws `PiGlass.panel` over that
+layer. A visible toast raises `toastVisible` on the relay so the host records the scene
+even when no menu is open. It
 sits above every page, but it is a sibling of the page's recording rather than part of
 it, which is what keeps the first red line intact. All of these are floating objects,
 not rows.
@@ -646,12 +655,12 @@ takes the same padding (§9.2).
   `offset {}`, `graphicsLayer {}` or `drawBehind {}`. Clamping to a Boolean or a
   discrete step with `derivedStateOf` *is* allowed in composition (the drawer's
   `progress > 0f`), because the answer changes rarely. The root's `imePaddingFloor`
-  and the toast's bottom offset are the worked examples. One measured exception: the
-  composer band's published height feeds the transcript's `contentPadding`, so a
-  keyboard animation re-measures the list per inset step; §7.1 records why that publish
-  point cannot move (moving it inside `bandBottom` under-counted by 95 px).
+  and the toast's bottom offset are the worked examples. The composer's published
+  height feeds the transcript's resting `contentPadding`; the keyboard's live travel is
+  a placement-only `offset` lambda shared with the band, so an IME frame never changes
+  that padding or recomposes the list (§7.1).
 - **A visibility driven by a scroll flag is not a composition input either.** While a
-  followed transcript animates a disclosure's height, `canScrollForward` is true for a
+  followed transcript animates a disclosure's height, `canScrollBackward` is true for a
   frame at a time before the follow's end request lands; reading it in composition
   recomposed the page and flipped the jump-to-latest control's enter/exit every frame.
   The control observes it in a `snapshotFlow` and reveals only after the tail stays out

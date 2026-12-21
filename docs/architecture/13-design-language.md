@@ -476,7 +476,12 @@ Two row rules are behaviour rather than taste:
   `Size(853 x 2147483647) is out of range`. There is no in-place fallback now.
   `PiPopupHostProvider` records the scene in an outer layer and renders the menu as its
   sibling. Bar, composer and drawer controls still sample their inner body or transcript
-  layers; none sample the scene that contains them. The drawer and the chat card share
+  layers; none sample the scene that contains them. The scene layer is recorded only
+  while a menu is open or leaving, or while a toast needs it as its ground: an idle
+  scroll used to copy the whole page into that layer every frame and nothing read it.
+  The conditional recorder is `PiBackdrop`/`Modifier.piBackdrop`; its recording contract
+  and coordinate transform are the library's, with the menu/toast demand read in draw
+  rather than composition. The drawer and the chat card share
   an outer host, so placement and outside taps cover both. The registration's composition
   owns the panel's lifetime. Transcript menus register at the page because cards recycle;
   history registers at the drawer and retains the immutable action target and row bounds
@@ -749,8 +754,10 @@ the personalization page's avatar sheet were the same bug and now follow the sam
 **Transient messages are the app's floating capsule**, raised through `LocalPiToast`. It is
 the same material as a bar's controls — a `PiGlass.panel` pill on the window's top layer —
 placed above the composer rather than over it. The capsule samples the scene layer each
-page's `PiPopupHostProvider` already records for its menus, published upward through
-`PiSceneBackdrop`; it is a sibling of that recording, never part of it. Three other
+page's `PiPopupHostProvider` records for its menus, published upward through
+`PiSceneBackdrop`; it is a sibling of that recording, never part of it. A visible toast
+raises the scene's demand state so a toast with no open menu still records its ground on
+that frame and the layer returns to idle after it leaves. Three other
 implementations were tried:
 the platform's `Toast` twice, whose card in the system's colours with the launcher icon
 beside the text reads as a notification that landed on the page, and Miuix's snackbar
@@ -1217,7 +1224,11 @@ library's own `miuix-squircle`; a hand-drawn fill or clip at a dp radius with
 `RoundedCornerShape` is a circular corner beside a continuous one — same radius, two
 curves. The library ships `squircleBackground` (fill only, no offscreen layer),
 `squircleClip` (one offscreen layer) and `squircleSurface` (fill + clip for a clickable
-surface); the drawer row, the message-menu row and the avatar crop frame use them.
+surface); the message-menu row and the avatar crop frame use them. The history drawer
+row paints only a fill and never lets content reach its corners, so it uses
+`squircleBackground`: a transparent row then adds no modifier at all, and a highlighted
+row draws the same continuous fill without `squircleSurface`'s full-width runtime-shader
+clip layer on every scroll frame.
 Where a `Shape` is passed instead — `graphicsLayer { shape = … }` or a Miuix `Surface`'s
 `shape` — the continuous shape is `GlassShape(radius)`, which is what the drawer card
 and the page notice strip use. A capsule keeps `RoundedCornerShape(percent = 50)`: the

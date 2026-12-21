@@ -165,14 +165,14 @@ import pi.kit.mob.ui.kit.rememberPiGlassMenuAnchor
 import pi.kit.mob.ui.kit.rememberPiMenuAnchor
 import top.yukonga.miuix.kmp.basic.BreadcrumbBar
 import top.yukonga.miuix.kmp.basic.BreadcrumbItem
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -328,7 +328,7 @@ fun FilesScreen(session: PiAgentSession,
         // reserves the line and says nothing in it — see `PiPage`'s *Null and blank are
         // two different answers*.
         subtitle = itemCount?.let { text.files.itemCount(it) }.orEmpty(),
-        contentScrolled = listingState.canScrollBackward,
+        contentScrolled = { listingState.canScrollBackward },
         contentScrollsUnderBar = false,
         overlay = {
             PiPopupMenu(

@@ -168,7 +168,7 @@ internal fun AgentPage(
         title = text.settings.agentConfig,
         subtitle = text.settings.agentPageSubtitle,
         onBack = onBack,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
         // The page's windows, in the slot that keeps them glass. Written after the
         // `PiPage` call they would see no backdrop and fall back to the opaque Miuix
         // window — the contract `PiPage.overlay` states.

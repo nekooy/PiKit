@@ -110,7 +110,7 @@ internal fun AboutPage(
         title = text.settings.aboutTitle,
         subtitle = "PiKit ${BuildConfig.VERSION_NAME}",
         onBack = onBack,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
         overlay = {
             // The failure is an event, so it is a dialog; composed in the overlay it
             // samples the page's backdrop instead of being a window above it.
@@ -310,7 +310,7 @@ internal fun NotePage(
     PiPage(
         title = title,
         onBack = onBack,
-        contentScrolled = pageScroll.canScrollBackward,
+        contentScrolled = { pageScroll.canScrollBackward },
     ) { padding ->
         Column(Modifier.settingsPageScroll(padding, pageScroll)) {
             SettingsParagraph(text = body)
