@@ -63,6 +63,7 @@ internal object ChineseStrings : Strings {
         override val chatTips = listOf(
             "聊天模式不加载工具和工作区文件，直接聊就好",
             "聊天模式也会把这段对话的历史一起带上",
+            "想改人设或时间位置，可以去设置 → Agent 配置 → 聊天模式",
         )
         override val loadingConversation = "正在打开对话…"
         override val send = "发送"

@@ -211,7 +211,9 @@ interface Strings {
          * questions about PiKit, none of which chat mode has; showing them over a chat
          * would describe controls or capabilities that are not on the page. These are
          * the same shape — whole sentences, shown one at a time — and say what the
-         * mode is instead.
+         * mode is instead. The chat set keeps its pointer to the chat-mode settings
+         * page: a chat launch has no skill or settings command, so changing the persona
+         * or rendered time is still a page the reader has to open.
          */
         val chatTips: List<String>
 

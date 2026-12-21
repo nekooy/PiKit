@@ -56,6 +56,7 @@ internal object JapaneseStrings : Strings {
         override val chatTips = listOf(
             "会話モードはツールもワークスペースのファイルも読みません。気軽に話しかけてください。",
             "会話モードでも、この会話の履歴は引き継がれます。",
+            "人物設定や時刻の位置は、設定 → エージェント設定 → 会話モードで変えられます。",
         )
         override val loadingConversation = "会話を開いています…"
         override val send = "送信"

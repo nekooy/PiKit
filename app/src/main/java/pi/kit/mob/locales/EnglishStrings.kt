@@ -55,6 +55,7 @@ internal object EnglishStrings : Strings {
         override val chatTips = listOf(
             "Chat mode loads no tools or workspace files — just talk.",
             "Chat mode still carries this conversation's history.",
+            "To change the persona or where the time goes, open Settings → Agent settings → Chat mode.",
         )
         override val loadingConversation = "Opening the conversation…"
         override val send = "Send"
