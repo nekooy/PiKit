@@ -57,18 +57,18 @@ internal fun Modifier.answerTextTop(): Modifier = layout { measurable, constrain
 
 internal data class AnswerOrigin(val key: String, val top: Int)
 
-/** A position relative to the composer's reading edge, not the screen. */
+/** The first readable card's offset from the fixed header, independent of the composer. */
 internal data class ReadingAnchor(
     val index: Int,
     val key: Any,
-    val topFromEdge: Int,
+    val topFromHeader: Int,
     val answer: AnswerOrigin? = null,
 ) {
     // A completed turn inserts its summary *above* the answer (75 px on the AVD).
     // Pin the same prose when reading it, not a different reply or a tool above it.
     fun resolve(current: AnswerOrigin?): Int =
-        if (answer != null && current?.key == answer.key) topFromEdge + answer.top - current.top
-        else topFromEdge
+        if (answer != null && current?.key == answer.key) topFromHeader + answer.top - current.top
+        else topFromHeader
 }
 
 internal data class TranscriptMetrics(
@@ -109,7 +109,6 @@ internal fun <T> measureTranscript(
     answerOrigin: (Int, T) -> AnswerOrigin? = { _, _ -> null },
 ): TranscriptFrame<T> {
     val last = count - 1
-    val start = minOf(header, edge)
     val origin = when {
         anchor == null -> last
         anchor.index in 0..last && key(anchor.index) == anchor.key -> anchor.index
@@ -120,7 +119,10 @@ internal fun <T> measureTranscript(
     rows.add(pivot)
     var first = origin
     val pivotAnswer = if (anchor?.answer != null) answerOrigin(origin, pivot) else null
-    var top = edge + (anchor?.resolve(pivotAnswer) ?: -size(pivot)) - scroll
+    // Only the tail rides the IME. An open keyboard hides the lower part of history;
+    // it must not scroll the text under the reader's eyes, even for a full-height draft.
+    val pivotTop = if (anchor == null) edge - size(pivot) else header + anchor.resolve(pivotAnswer)
+    var top = pivotTop - scroll
     var bottom = top + size(pivot)
     var correction = 0
 
@@ -133,10 +135,10 @@ internal fun <T> measureTranscript(
     }
 
     fillAbove()
-    if (first == 0 && top > start) {
-        correction = start - top
+    if (first == 0 && top > header) {
+        correction = header - top
         bottom += correction
-        top = start
+        top = header
     }
     // Measure the status with the last card even when the reply spans many screens.
     // This makes the remaining travel exact without measuring an off-screen answer.
@@ -157,17 +159,17 @@ internal fun <T> measureTranscript(
     // Prefer the card at the first readable line, never the transient status slot.
     var i = 0
     var y = top
-    while (i < rows.lastIndex && first + i < last - 1 && y + size(rows[i]) <= start) {
+    while (i < rows.lastIndex && first + i < last - 1 && y + size(rows[i]) <= header) {
         y += size(rows[i++])
     }
-    val older = first > 0 || top < start
-    val fraction = ((start - y).toFloat() / size(rows[i]).coerceAtLeast(1)).coerceIn(0f, 1f)
+    val older = first > 0 || top < header
+    val fraction = ((header - y).toFloat() / size(rows[i]).coerceAtLeast(1)).coerceIn(0f, 1f)
     val answer = if (first + i == origin && pivotAnswer != null) pivotAnswer else answerOrigin(first + i, rows[i])
     val metrics = TranscriptMetrics(
-        anchor = ReadingAnchor(first + i, key(first + i), y - edge, answer?.takeIf { y + it.top <= start }),
+        anchor = ReadingAnchor(first + i, key(first + i), y - header, answer?.takeIf { y + it.top <= header }),
         older = older,
         newer = !atEnd || bottom > edge,
-        viewport = edge - start,
+        viewport = (edge - header).coerceAtLeast(0),
         scrollPosition = if (older) first + i + fraction else 0f,
         distanceToTail = if (atEnd) bottom - edge else null,
     )
@@ -276,7 +278,7 @@ internal class TranscriptScrollState {
     suspend fun showItem(index: Int, key: Any) = input.scroll {
         follow.stop()
         fraction = 0f
-        anchor = ReadingAnchor(index, key, -viewport)
+        anchor = ReadingAnchor(index, key, topFromHeader = 0)
         remeasurement?.forceRemeasure()
     }
 

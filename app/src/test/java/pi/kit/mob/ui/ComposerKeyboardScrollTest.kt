@@ -23,7 +23,7 @@ class ComposerKeyboardScrollTest {
         place(composerHeight = band, tailSpace = 52, hasCards = true)
 
     @Test
-    fun `the measured band and transcript move together through an interrupted close`() {
+    fun `the measured band and transcript tail edge move together through an interrupted close`() {
         // 720 × 1280, 2x density: the composer is 278 px tall and its foot
         // changes from 120 to 646. Revisit a height from both directions.
         val trace = listOf(
