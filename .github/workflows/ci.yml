@@ -37,7 +37,7 @@ permissions:
 env:
   # Must track `ndkVersion` in terminal-emulator/build.gradle.kts; that file is the
   # authority and this is a copy of it, so it is updated in the same change.
-  NDK_VERSION: "29.0.14206865"
+  NDK_VERSION: "30.0.16248370"
   # The same pair `release.yml` carries. One spelling per version across the two
   # workflows: the release one installs these build-tools and then runs `apksigner`
   # out of them, and it used to name the version twice — once here and once in the

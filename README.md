@@ -59,7 +59,7 @@ ro.product.cpu.abi` tells you which file is yours.
 
 ## Build
 
-Android 8.0+ on `arm64-v8a` or `x86_64`. JDK 17–26, the Android SDK with NDK r29,
+Android 8.0+ on `arm64-v8a` or `x86_64`. JDK 17–26, the Android SDK with NDK r30,
 Python 3.10+ with `zstandard` and Node.js; [docs/BUILDING.md](docs/BUILDING.md) has the
 whole story.
 

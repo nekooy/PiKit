@@ -22,7 +22,7 @@ val singleAbi: String? = providers.gradleProperty("pikit.abiFilter").orNull
 android {
     namespace = "com.termux.emulator"
     compileSdk = providers.gradleProperty("pikit.compileSdk").get().toInt()
-    ndkVersion = "29.0.14206865"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         minSdk = providers.gradleProperty("pikit.minSdk").get().toInt()

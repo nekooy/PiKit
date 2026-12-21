@@ -50,7 +50,7 @@ PiKit 把 [pi](https://pi.dev) 编程 Agent 跑在 Android 手机上。Termux �
 
 ## 构建
 
-Android 8.0+，`arm64-v8a` 或 `x86_64`。JDK 17–26、带 NDK r29 的 Android SDK、装有 `zstandard`
+Android 8.0+，`arm64-v8a` 或 `x86_64`。JDK 17–26、带 NDK r30 的 Android SDK、装有 `zstandard`
 的 Python 3.10+ 和 Node.js；完整流程都在 [docs/BUILDING.md](docs/BUILDING.md)。
 
 ```bash

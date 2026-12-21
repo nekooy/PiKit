@@ -44,7 +44,7 @@ about does not fail, it goes missing.** A checker that reads an APK is called
 from `main()` after the build, not from `checks`.
 
 Prerequisites for a desktop build: JDK 17–26, Android SDK with `compileSdk
-37.2` + build-tools + NDK r29, Python 3.10+ with `zstandard`, Node.js (+ npm to
+37.2` + build-tools + NDK r30, Python 3.10+ with `zstandard`, Node.js (+ npm to
 vendor pi). Build output is `app/build/outputs/apk/<flavor>/<buildType>/`.
 `--refresh-images` rebuilds the image; `--clean` removes built APKs first.
 `docs/BUILDING.md` has the full flags, signing, emulator traps and device

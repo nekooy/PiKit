@@ -16,7 +16,7 @@ runtime image has to exist at all is in
   in `.gradle/config.properties` — both are untracked, because both are per-machine).
   Nothing in this project asks for a JVM newer than 17;
   `sourceCompatibility`/`targetCompatibility`/`jvmTarget` are all 17.
-- **Android SDK** with `compileSdk 37.2` and its build-tools, plus **NDK r29** — the
+- **Android SDK** with `compileSdk 37.2` and its build-tools, plus **NDK r30** — the
   vendored terminal emulator builds a small PTY shim through `ndk-build`. The 37.2 is
   an AAR floor rather than a preference: Miuix 0.9.5-rc01 and the AndroidX
   artifacts this build resolves (core-ktx 1.20.0, Compose 1.13.1) declare
