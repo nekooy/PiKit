@@ -24,6 +24,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import posixpath
 import shutil
@@ -809,6 +810,24 @@ def check_abi(abi: str, flavor: str) -> bool:
 
     for error in image.errors:
         report(False, error)
+
+    # A bootstrap member whose same-named overlay file has the same bytes is dead
+    # weight: the overlay is extracted second and truncates the target, so only
+    # its copy survives. `drop_shadowed_members` removes them from the archive.
+    bootstrap_sizes = {i.filename: i.file_size for i in bootstrap.infolist() if not i.is_dir()}
+    shadowed = [
+        info.filename
+        for info in overlay.infolist()
+        if not info.is_dir()
+        and bootstrap_sizes.get(info.filename) == info.file_size
+        and hashlib.sha256(bootstrap.read(info.filename)).digest()
+        == hashlib.sha256(overlay.read(info.filename)).digest()
+    ]
+    report(
+        not shadowed,
+        f"the bootstrap carries no file the overlay re-ships byte-for-byte"
+        + ("" if not shadowed else f" — {len(shadowed)} left, e.g. {shadowed[:3]}"),
+    )
 
     print(f"  -- tree: {len(image.files)} files, {len(image.symlinks)} symlinks")
 

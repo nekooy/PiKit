@@ -1346,6 +1346,8 @@ def build_for(arch: str, flavor: str, pi_version: str | None, keep_staging: bool
     log(f"  bootstrap: {bootstrap_stats.note()}")
     if bootstrap_stats.errors:
         raise SystemExit(f"bootstrap patch errors: {bootstrap_stats.errors[:5]}")
+    shadowed = drop_shadowed_members(assets_dir / "bootstrap.zip", overlay_root)
+    log(f"dropped {shadowed} bootstrap member(s) the overlay overwrites byte-for-byte")
 
     write_zip(overlay_root, assets_dir / "overlay.zip")
     write_zip(content_root, assets_dir / CONTENT_ARCHIVE)
@@ -1781,7 +1783,11 @@ ZIP_DATE_TIME = (1980, 1, 1, 0, 0, 0)
 
 def write_zip(root: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+    # Level 9 instead of 6: over the three archives of one ABI it measures a
+    # further 0.52 MB smaller, for ~28 s of build CPU that runs only when the
+    # image is rebuilt. The archive ships uncompressed in the APK, so every byte
+    # here is a byte there.
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path in sorted(root.rglob("*")):
             relative = path.relative_to(root).as_posix()
             if path.is_dir():
@@ -1792,9 +1798,11 @@ def write_zip(root: Path, destination: Path) -> None:
                     archive.writestr(info, b"", compress_type=zipfile.ZIP_STORED)
                 continue
             # Store already-compressed payloads rather than recompressing them.
+            # `.wasm` is not one: it is raw bytecode that zlib compresses from
+            # 2.90 MB to 1.12 MB across the three bundled files.
             compression = (
                 zipfile.ZIP_STORED
-                if path.suffix in {".gz", ".xz", ".bz2", ".zst", ".zip", ".png", ".wasm"}
+                if path.suffix in {".gz", ".xz", ".bz2", ".zst", ".zip", ".png"}
                 else zipfile.ZIP_DEFLATED
             )
             # A dangling symlink has nothing to store and `os.stat` raises on one.
@@ -1805,7 +1813,49 @@ def write_zip(root: Path, destination: Path) -> None:
                 continue
             info = zipfile.ZipInfo(relative, date_time=ZIP_DATE_TIME)
             info.external_attr = 0o644 << 16
-            archive.writestr(info, path.read_bytes(), compress_type=compression)
+            archive.writestr(info, path.read_bytes(), compress_type=compression, compresslevel=9)
+
+
+def drop_shadowed_members(bootstrap_zip: Path, overlay_root: Path) -> int:
+    """
+    Drops bootstrap.zip members whose same-named overlay file is byte-identical.
+
+    The installer extracts the seed archives sorted — bootstrap.zip, then
+    overlay.zip — and `extractArchive` truncates and rewrites every target, so a
+    file the overlay re-ships is the copy that survives. When the bootstrap's
+    own copy is byte-for-byte the same (591 files: the newer zlib, openssl,
+    pcre2, libffi packages also ship headers and docs the bootstrap carries
+    unchanged) the bootstrap copy is dead weight: 8.3 MB compressed on x64 and
+    9.1 MB on arm64, about 8% of the APK. Only a same-path byte-equal regular
+    file goes; the seven same-name members that differ (the two dpkg ledgers,
+    their md5sums, SYMLINKS.txt) and every name absent from the overlay stay.
+    """
+    with zipfile.ZipFile(bootstrap_zip) as archive:
+        infos = archive.infolist()
+        kept: list[tuple[zipfile.ZipInfo, bytes | None]] = []
+        dropped = 0
+        for info in infos:
+            if info.is_dir():
+                kept.append((info, None))
+                continue
+            counterpart = overlay_root / info.filename
+            if counterpart.is_file() and not counterpart.is_symlink():
+                if archive.read(info) == counterpart.read_bytes():
+                    dropped += 1
+                    continue
+            kept.append((info, archive.read(info)))
+
+    if not dropped:
+        return 0
+    temporary = bootstrap_zip.with_name(bootstrap_zip.name + ".tmp")
+    with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as rebuilt:
+        for info, data in kept:
+            if data is None:
+                rebuilt.writestr(info, b"")
+            else:
+                rebuilt.writestr(info, data, compresslevel=9)
+    os.replace(temporary, bootstrap_zip)
+    return dropped
 
 
 def compute_seed_revision(arch: str, resolved: list[DebianPackage]) -> str:

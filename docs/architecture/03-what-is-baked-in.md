@@ -397,6 +397,22 @@ The image is therefore two layers, each with its own revision stamp:
   transaction runs, and the swap of one archive is seconds rather than the seed's
   minutes.
 
+**The seed archives overlap, and the bootstrap copy of a file the overlay re-ships is
+dead weight.** The installer extracts the seed sorted — `bootstrap.zip`, then
+`overlay.zip` — and `extractArchive` truncates and rewrites every target, so where both
+carry the same path the overlay's file is the one that survives. 591 paths are
+byte-for-byte the same in the two (`the newer zlib, openssl, pcre2 and libffi packages
+also re-ship headers and docs the bootstrap carries unchanged`): 8.3 MB compressed on
+x86_64 and 9.1 MB on arm64, 7.7% and 8.3% of the release APK. `drop_shadowed_members`
+removes exactly those same-name, byte-equal regular files from `bootstrap.zip`; the
+seven same-name members that differ (the two dpkg ledgers, their md5sums, `SYMLINKS.txt`)
+and every name the overlay does not carry stay. `write_zip` also no longer stores
+`.wasm` (raw bytecode, not a compressed container: 2.90 MB → 1.12 MB across the three
+files) and deflates at level 9 (a further 0.52 MB over the three archives).
+`verify-runtime-image.py` fails if a bootstrap member the overlay re-ships is left in.
+Changing the builder moves the seed stamp by design — `compute_seed_revision` hashes
+the builder's bytes — so an installed device re-extracts the (now smaller) seed once.
+
 The two stamps live beside each other in `files/` (`runtime-revision.txt`,
 `content-revision.txt`) and are written seed-first, so a run that dies between them costs
 a content swap on the next launch rather than a second full unpack.
