@@ -526,6 +526,11 @@ public final class WcWidth {
         // Termux change: Return 0 instead of -1.
         if (ucs < 32 || (0x07F <= ucs && ucs < 0x0A0)) return 0;
 
+        // Printable ASCII is always one cell and appears in no zero-width or
+        // wide table. PiKit change: an early return keeps the per-cell parser and
+        // renderer paths off two binary searches for the common case.
+        if (ucs < 0x07F) return 1;
+
         // combining characters with zero width
         if (intable(ZERO_WIDTH, ucs)) return 0;
 

@@ -240,15 +240,21 @@ class TerminalSessionManager(
     }
 
     private fun onSessionScreenChanged(changed: TerminalSession) {
+        // The attached view is painted directly below. The revision is only the
+        // catch-up signal for a change that arrived while no view showed this
+        // session (the terminal tab not composed); bumping it too made the
+        // ScreenRepaintAnchor collector call `onScreenUpdated` a second time for
+        // the same 64 KiB PTY read — two invalidations, two scroll/selection
+        // passes and, with accessibility on, two full-screen `getText` builds.
+        if (repaintIfShowing(changed)) return
         _screenRevision.value++
-        repaintIfShowing(changed)
     }
 
     private fun onSessionTitleChanged(changed: TerminalSession) {
         val entry = _sessions.value.firstOrNull { it.session === changed } ?: return
         entry.terminalTitle = readSessionTitle(changed)
+        if (repaintIfShowing(changed)) return
         _screenRevision.value++
-        repaintIfShowing(changed)
     }
 
     /**
@@ -264,13 +270,15 @@ class TerminalSessionManager(
         _screenRevision.value++
     }
 
-    private fun repaintIfShowing(session: TerminalSession) {
-        if (view?.mTermSession === session) view?.onScreenUpdated()
+    private fun repaintIfShowing(session: TerminalSession): Boolean {
+        val showing = view?.takeIf { it.mTermSession === session } ?: return false
+        showing.onScreenUpdated()
+        return true
     }
 
     /** `getTitle()` returns null until the emulator exists; blank means unset. */
     private fun readSessionTitle(session: TerminalSession): String? =
-        session.title?.replace(OSC_TITLE_PREFIX, "")?.trim()?.ifBlank { null }
+        session.title?.removePrefix(OSC_TITLE_PREFIX)?.trim()?.ifBlank { null }
 
     /**
      * Creates sessions and translates their callbacks.
@@ -437,7 +445,7 @@ class TerminalSessionManager(
          * The `OSC 0 ; title BEL` prefix a shell emits for its title. Termux
          * does not strip it before handing the title to the client.
          */
-        private val OSC_TITLE_PREFIX = Regex("^\\u001b]0;")
+        private const val OSC_TITLE_PREFIX = "\u001b]0;"
 
         private const val CLIP_LABEL = "terminal"
 

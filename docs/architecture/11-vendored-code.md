@@ -4,10 +4,26 @@
 
 `terminal-emulator/` and `terminal-view/` are copied from
 [termux/termux-app](https://github.com/termux/termux-app) (GPLv3, revision `3b66f879`, v0.118.0),
-with only their two `build.gradle.kts` files rewritten. Neither depends on `termux-shared`, which is
+with their two `build.gradle.kts` files rewritten and two performance-only edits in the
+Java sources, listed below. Neither depends on `termux-shared`, which is
 why the rest of Termux is not carried. `terminal-emulator` supplies the VT parser and, through one C
 file (`src/main/jni/termux.c`), the `fork`/`execvp`/`/dev/ptmx` PTY allocator for the terminal page;
 it also ships a 20-file JUnit suite for the parser (`./gradlew :terminal-emulator:test`).
+
+## PiKit's changes inside the vendored Java
+
+Two hot-path edits, both behaviour-preserving and both to be re-applied if these modules are
+re-vendored from upstream:
+
+- **`WcWidth.width(int)` returns 1 early for printable ASCII.** The general path returns 1 for
+  these code points anyway, after the zero-width checks and two binary searches through the wide
+  tables. `WcWidth.width` is called per cell by the parser, `TerminalRow` and the renderer, so
+  the early return takes the common case off both tables.
+- **`TerminalRenderer` caches non-ASCII metrics.** `Paint.measureText` is a platform text-engine
+  call made for every non-ASCII cell on every `render()`; a 48×30 screen of CJK is about 1,440
+  calls per draw. The measured width and `WcWidth` width depend only on the code point and the
+  renderer's fixed Paint, so a `SparseLongArray` on the renderer instance caches both as
+  `(float bits << 32) | wcwidth`; ASCII keeps its existing precomputed table.
 
 Both APKs assemble, debug and release, with `com/termux/terminal/JNI` surviving R8 in the
 release dex — it is the class `termux.c` registers its native methods into — and the PTY

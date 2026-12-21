@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
+import android.util.SparseLongArray;
 
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
@@ -32,6 +33,18 @@ public final class TerminalRenderer {
     final int mFontLineSpacingAndAscent;
 
     private final float[] asciiMeasures = new float[127];
+
+    /**
+     * PiKit change: the measured width and display width of every non-ASCII code
+     * point this renderer has drawn, packed as `(float bits << 32) | wcwidth`.
+     *
+     * `Paint.measureText` crosses into the platform text engine on every call;
+     * with CJK output that was once per cell per frame — a 48×30 grid is ~1,440
+     * calls per draw. Both values depend only on the code point and this renderer's
+     * fixed Paint (text size and typeface), so a renderer-lifetime cache is exact.
+     * ASCII keeps its precomputed table.
+     */
+    private final SparseLongArray nonAsciiMetrics = new SparseLongArray(64);
 
     public TerminalRenderer(int textSize, Typeface typeface) {
         mTextSize = textSize;
@@ -98,17 +111,32 @@ public final class TerminalRenderer {
                 final boolean charIsHighsurrogate = Character.isHighSurrogate(charAtIndex);
                 final int charsForCodePoint = charIsHighsurrogate ? 2 : 1;
                 final int codePoint = charIsHighsurrogate ? Character.toCodePoint(charAtIndex, line[currentCharIndex + 1]) : charAtIndex;
-                final int codePointWcWidth = WcWidth.width(codePoint);
-                final boolean insideCursor = (cursorX == column || (codePointWcWidth == 2 && cursorX == column + 1));
-                final boolean insideSelection = column >= selx1 && column <= selx2;
-                final long style = lineObject.getStyle(column);
-
+                final int codePointWcWidth;
                 // Check if the measured text width for this code point is not the same as that expected by wcwidth().
                 // This could happen for some fonts which are not truly monospace, or for more exotic characters such as
                 // smileys which android font renders as wide.
                 // If this is detected, we draw this code point scaled to match what wcwidth() expects.
-                final float measuredCodePointWidth = (codePoint < asciiMeasures.length) ? asciiMeasures[codePoint] : mTextPaint.measureText(line,
-                    currentCharIndex, charsForCodePoint);
+                final float measuredCodePointWidth;
+                if (codePoint < asciiMeasures.length) {
+                    codePointWcWidth = WcWidth.width(codePoint);
+                    measuredCodePointWidth = asciiMeasures[codePoint];
+                } else {
+                    int cached = nonAsciiMetrics.indexOfKey(codePoint);
+                    final long packed;
+                    if (cached >= 0) {
+                        packed = nonAsciiMetrics.valueAt(cached);
+                    } else {
+                        int width = WcWidth.width(codePoint);
+                        float measured = mTextPaint.measureText(line, currentCharIndex, charsForCodePoint);
+                        packed = ((long) Float.floatToRawIntBits(measured) << 32) | (width & 0xFFFFFFFFL);
+                        nonAsciiMetrics.put(codePoint, packed);
+                    }
+                    codePointWcWidth = (int) packed;
+                    measuredCodePointWidth = Float.intBitsToFloat((int) (packed >>> 32));
+                }
+                final boolean insideCursor = (cursorX == column || (codePointWcWidth == 2 && cursorX == column + 1));
+                final boolean insideSelection = column >= selx1 && column <= selx2;
+                final long style = lineObject.getStyle(column);
                 final boolean fontWidthMismatch = Math.abs(measuredCodePointWidth / mFontWidth - codePointWcWidth) > 0.01;
 
                 if (style != lastRunStyle || insideCursor != lastRunInsideCursor || insideSelection != lastRunInsideSelection || fontWidthMismatch || lastRunFontWidthMismatch) {
