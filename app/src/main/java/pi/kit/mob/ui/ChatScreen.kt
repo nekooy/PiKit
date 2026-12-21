@@ -132,6 +132,9 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -163,6 +166,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -1813,6 +1817,13 @@ private fun ChatPage(
 ) {
     val appContext = LocalContext.current
     val focusManager = LocalFocusManager.current
+    // A reader's own drag of the transcript dismisses the composer's keyboard, the
+    // way a tap outside it already does. A `NestedScrollConnection` rather than
+    // another pointer detector: it sees the scroll the list itself receives, one
+    // dismissal per gesture, and never consumes the scroll (§7.1).
+    val scrollDismissKeyboard = remember(focusManager) {
+        ScrollDismissKeyboardConnection { focusManager.clearFocus() }
+    }
     val toasts = LocalPiToast.current
     // The toast capsule is anchored to this page's composer band while it is on
     // screen; once the page leaves, the provider's own window-inset fallback applies.
@@ -2195,6 +2206,12 @@ private fun ChatPage(
                                     // above the list, with the reasoning in
                                     // `PiOverScroll.kt` and §9.1.
                                     .piOverScroll()
+                                    // The tap detector above cancels when the finger
+                                    // leaves the slop, so a drag that scrolls the
+                                    // transcript never dismissed the keyboard. This
+                                    // connection sees the reader's own scroll deltas
+                                    // and clears the field's focus once per gesture.
+                                    .nestedScroll(scrollDismissKeyboard)
                                     // The transcript is a log the reader is watching fill
                                     // up. Without this every streamed token is a silent
                                     // change; with it the platform announces the row once it
@@ -4518,6 +4535,40 @@ internal fun nextTranscriptReserveFootPx(
  */
 internal fun transcriptKeyboardScrollPx(liveFootPx: Int, restFootPx: Int): Int =
     (liveFootPx - restFootPx).coerceAtLeast(0)
+
+/**
+ * Dismisses the keyboard on the first scroll delta of the reader's own drag.
+ *
+ * A tap detector cannot see a drag: `detectTapGestures` cancels the moment the finger
+ * leaves the touch slop, which is why scoring the transcript outside dismissed the
+ * composer's keyboard while scrolling the same area did not. A `NestedScrollConnection`
+ * is offered exactly the deltas a scrollable is about to consume. [NestedScrollSource.UserInput]
+ * is the reader's finger — a programmatic scroll (a follow, a jump-to-latest glide) and a
+ * fling are not UserInput and must not dismiss the field the reader is typing in.
+ *
+ * The shape is the one Expo's `scrollDismissesKeyboard()` for Jetpack Compose uses: a
+ * flag consumes the dismiss once per drag, `onPreFling` re-arms it (the scrollable
+ * always calls that at the end of a drag, zero velocity included), and the connection
+ * returns [Offset.Zero] — it observes the scroll, never changes it.
+ */
+internal class ScrollDismissKeyboardConnection(
+    private val onDismiss: () -> Unit,
+) : NestedScrollConnection {
+    private var dismissedThisDrag = false
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput && !dismissedThisDrag) {
+            dismissedThisDrag = true
+            onDismiss()
+        }
+        return Offset.Zero
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        dismissedThisDrag = false
+        return Velocity.Zero
+    }
+}
 
 /**
  * The air between the composer's field and whatever is below it.
