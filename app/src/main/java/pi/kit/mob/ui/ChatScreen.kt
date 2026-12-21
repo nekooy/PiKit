@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -1931,8 +1932,39 @@ private fun ChatPage(
             // lets the bottom fade start where the reference draws it — at the field's top —
             // instead of at the top of the chip row, which is where the band's own edge used
             // to fall.
-            var bottomStackPx by remember { mutableIntStateOf(0) }
-            val bottomStack: Dp = with(LocalDensity.current) { bottomStackPx.toDp() }
+            val density = LocalDensity.current
+            // The transcript's content padding is driven by the inset the keyboard is
+            // heading for, so it changes once per open or close instead of on every
+            // animated inset step. The layer float below restores the keyboard-synced
+            // trajectory without remeasuring the list or its backdrop (§7.1).
+            val imeTarget = WindowInsets.imeAnimationTarget
+            val airPx = with(density) { BAND_AIR.roundToPx() }
+            var bandContentPx by remember { mutableIntStateOf(0) }
+            var bandHeightPx by remember { mutableIntStateOf(0) }
+            var transcriptFootPx by remember { mutableStateOf<Int?>(null) }
+            var layoutFootPx by remember { mutableStateOf<Int?>(null) }
+            val bottomStack: Dp = with(density) {
+                (bandContentPx + (transcriptFootPx ?: 0)).toDp()
+            }
+            SideEffect {
+                if (transcriptFootPx != null && layoutFootPx != transcriptFootPx) {
+                    layoutFootPx = transcriptFootPx
+                }
+            }
+            val syncTranscriptFoot: () -> Unit = {
+                val nextFoot = composerFootPx(
+                    imePx = if (historyOpen) 0 else imeTarget.getBottom(density),
+                    barsPx = barInsets.getBottom(density),
+                    airPx = airPx,
+                )
+                if (transcriptFootPx != nextFoot) {
+                    transcriptFootPx = nextFoot
+                    if (follow.follows && !listState.isScrollInProgress) {
+                        val count = listState.layoutInfo.totalItemsCount
+                        if (count > 0) listState.requestScrollToItem(count - 1, TRANSCRIPT_END_REQUEST)
+                    }
+                }
+            }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -1980,7 +2012,18 @@ private fun ChatPage(
                             } else {
                                 Modifier
                             },
-                        ),
+                        )
+                        // Inside the backdrop recording, so the glass samples a stationary
+                        // coordinate space while the recorded transcript floats over it.
+                        .graphicsLayer {
+                            val applied = layoutFootPx ?: return@graphicsLayer
+                            val currentFoot = composerFootPx(
+                                imePx = if (historyOpen) 0 else imeInsets.getBottom(this),
+                                barsPx = barInsets.getBottom(this),
+                                airPx = BAND_AIR.roundToPx(),
+                            )
+                            translationY = transcriptFloatOffsetPx(applied, currentFoot)
+                        },
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     // **No selection container around the whole transcript.**
@@ -2290,6 +2333,7 @@ private fun ChatPage(
                         ),
                     label = "jumpToLatest",
                 ) {
+                    val jumpBottom = with(LocalDensity.current) { bandHeightPx.toDp() }
                     GlassIconButton(
                         onClick = {
                             // The flag is raised *before* the follow flips, so the
@@ -2322,7 +2366,7 @@ private fun ChatPage(
                             // Inside the list's own box, which the composer's band no
                             // longer overlaps: the 10dp is the gutter's own figure and
                             // not a clearance from a floating panel.
-                            .padding(end = 10.dp, bottom = 10.dp + bottomStack),
+                            .padding(end = 10.dp, bottom = 10.dp + jumpBottom),
                     ) {
                         Icon(
                             // An arrow, not the chevron the disclosure controls use:
@@ -2426,10 +2470,12 @@ private fun ChatPage(
                     // short on the 1080 px emulator. The jump-to-latest button then sat
                     // 95 px lower than the band's top, its disc half hidden behind the
                     // chip row, and the transcript's tail padded by 95 px too little.
-                    // Declared here, it spans content and inset together.
+                    // Declared here, it spans content and inset together: the toast anchor
+                    // and the jump-to-latest lift still follow the band's real height.
                     .onSizeChanged {
-                        bottomStackPx = it.height
+                        bandHeightPx = it.height
                         toasts?.setAnchor(it.height.toFloat())
+                        syncTranscriptFoot()
                     }
                     // The drawer is a page of its own while it is out: its search
                     // field and the rename dialog raise the keyboard over the
@@ -2447,7 +2493,21 @@ private fun ChatPage(
                     // same top clearance the transcript uses, so the composer cannot
                     // enter the header's band; a field taller than the room that leaves
                     // scrolls inside its own frame instead of pushing Cancel off-screen.
-                    .composerTopClearance(headerSpace),
+                    .composerTopClearance(headerSpace)
+                    // Inside `bandBottom`, this sees the band's content alone. Publishing
+                    // the target foot and this height separately keeps the transcript's
+                    // padding stable for the whole animation; an end-following list is
+                    // asked to its new end in the same layout pass as the padding change.
+                    .onSizeChanged {
+                        if (bandContentPx != it.height) {
+                            bandContentPx = it.height
+                            if (follow.follows && !listState.isScrollInProgress) {
+                                val count = listState.layoutInfo.totalItemsCount
+                                if (count > 0) listState.requestScrollToItem(count - 1, TRANSCRIPT_END_REQUEST)
+                            }
+                        }
+                        syncTranscriptFoot()
+                    },
             ) {
             // The notices are driven by the **live** flags and drawn from the last value each
             // had, so an exit plays over the strip the reader was looking at. Reading the
@@ -4246,6 +4306,26 @@ private fun Density.bandInset(
     liftByIme: Boolean = true,
 ): Int = maxOf(if (liftByIme) ime.getBottom(this) else 0, bars.getBottom(this)) +
     BAND_AIR.roundToPx()
+
+/**
+ * The composer band's foot in pixels, excluding the notice and composer content above it.
+ *
+ * The transcript's bottom padding and the band's float both use this one answer, so the
+ * keyboard's inset meets the gesture strip the same way in both places.
+ */
+internal fun composerFootPx(imePx: Int, barsPx: Int, airPx: Int): Int =
+    maxOf(imePx, barsPx) + airPx
+
+/**
+ * How far the transcript's recorded layer is moved while the keyboard animates.
+ *
+ * The list is laid out at the animation's target inset, and the difference between the
+ * foot it was laid out with and the foot the keyboard reports this frame is the visual
+ * position the old per-frame padding update produced. Moving the layer by that difference
+ * keeps the keyboard synced trajectory without remeasuring the list or its glass backdrop.
+ */
+internal fun transcriptFloatOffsetPx(layoutFootPx: Int, currentFootPx: Int): Float =
+    (layoutFootPx - currentFootPx).toFloat()
 
 /**
  * The air between the composer's field and whatever is below it.
@@ -6570,14 +6650,23 @@ private fun FollowTranscriptEnd(
     LaunchedEffect(listState, follow, programmatic, hasMessages) {
         if (!hasMessages) return@LaunchedEffect
         snapshotFlow {
-            if (follow.follows && !programmatic.value && !listState.isScrollInProgress && listState.canScrollForward) {
-                listState.layoutInfo.totalItemsCount
+            val info = listState.layoutInfo
+            if (follow.follows && !programmatic.value && !listState.isScrollInProgress) {
+                // Total item height, not `canScrollForward`: that flag also flips
+                // when the composer's keyboard inset grows the list's bottom padding,
+                // and treating that as new answer content requested the end on every
+                // frame of the keyboard animation.
+                info.totalItemsCount to info.visibleItemsInfo.sumOf { it.size }
             } else {
-                0
+                null
             }
-        }.collect { count ->
-            if (count > 0 && follow.follows && !programmatic.value && !listState.isScrollInProgress) {
-                listState.requestScrollToItem(count - 1, TRANSCRIPT_END_REQUEST)
+        }.collect { signature ->
+            val info = listState.layoutInfo
+            if (signature != null && info.totalItemsCount > 0 &&
+                follow.follows && !programmatic.value && !listState.isScrollInProgress &&
+                listState.canScrollForward
+            ) {
+                listState.requestScrollToItem(info.totalItemsCount - 1, TRANSCRIPT_END_REQUEST)
             }
         }
     }
