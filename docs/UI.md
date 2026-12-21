@@ -230,8 +230,10 @@ The architecture is two levels, and the page owns the lower one:
   edge stroke, **no shadow**, and an **opaque** fallback. The material
   is load-bearing: `glassPanel` with no material draws the blurred backdrop alone,
   which over an empty page is the page itself, and `puredThinGlass` measured rgb(230)
-  on this app's rgb(240) empty page — a hole rather than an object — where the popup
-  material measures rgb(249). **A glass button carries no shadow** — not the page
+  on the former rgb(240) empty light page — a hole rather than an object — where the
+  popup material measured rgb(249). The light page is now rgb(238), and that same
+  material still renders the controls at rgb(249); the palette moved the grounds, not
+  the glass. **A glass button carries no shadow** — not the page
   bar's `Regular` pill shadow, not the library's `Float` halo and not one of the
   app's own: `PiPage` passes `buttonShadow = null` for the back arrow and every bar
   action, and a `GlassIconButton`, `GlassFloatingActionButton` or

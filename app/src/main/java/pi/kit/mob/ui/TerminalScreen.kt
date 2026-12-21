@@ -850,7 +850,7 @@ private val ARROW_LEFT = ArrowKey("\u001b[D", "\u2190")
  * Its background also carries the navigation strip: the black is painted first and the
  * strip's height is padding *inside* it, so the shell reaches the window's last pixel while
  * the keys stay above the gesture handle. A strip painted by the page instead — the app's
- * #F0F0F0 in the light scheme — was the one straight line where the two surfaces met.
+ * then-#F0F0F0 light page — was the one straight line where the two surfaces met.
  */
 @Composable
 private fun ExtraKeysRow(

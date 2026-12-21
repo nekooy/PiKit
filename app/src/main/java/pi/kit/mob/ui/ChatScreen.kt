@@ -1034,9 +1034,9 @@ internal fun ChatScreen(
                     // `background`, not `surface`: the card over this panel is `surface`
                     // and the dark scheme's `surface` is black, so a surface panel made
                     // the two halves of the screen one colour. `background` is #242424
-                    // there and #F7F7F7 in the light scheme, a step from the #F0F0F0
-                    // card, so the panel is one field and the page is still the object
-                    // on it.
+                    // there and #F4F4F4 in the light scheme, six steps above the
+                    // #EEEEEE card, so the panel is one field and the page is still
+                    // the object on it.
                     // The box this panel is drawn in paints the same role, so the strips
                     // of ground around the card belong to the same field: the panel is
                     // not a second colour, it is where that field is widest.
@@ -2325,7 +2325,7 @@ private fun ChatPage(
                             // 20dp, matching the send/stop glyphs in the composer.
                             modifier = Modifier.size(20.dp),
                             // Normal ink rather than `onSecondaryContainer`: the disc's
-                            // own content colour is #A9A9A9 on #F0F0F0 in the light
+                            // own content colour is #A9A9A9 on #EEEEEE in the light
                             // scheme and #7C7C7C on #434343 in the dark one — a glyph
                             // drawn below the 3:1 floor on both, which is what made the
                             // control look disabled while it was the only way back to
@@ -5877,7 +5877,7 @@ private fun Composer(
             //
             // `PiGlass.panel(...)` (the opaque `surfaceContainerHighest` fallback is
             // white in the light scheme, #2D2D2D in the dark one)
-            // against the band's `surface` (#F0F0F0) is the same step the chips above
+            // against the band's `surface` (#EEEEEE) is the same step the chips above
             // take, so the composer and the controls are one floating-object vocabulary.
             // The band itself is now the tab strip's own colour rather than a step above
             // it (§7.1), so the foot of the page is one surface from the transcript to the

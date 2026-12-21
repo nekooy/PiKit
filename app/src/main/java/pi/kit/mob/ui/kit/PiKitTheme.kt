@@ -77,17 +77,19 @@ import top.yukonga.miuix.kmp.theme.lightColorScheme
  * [accentRoles] in `AccentPalette.kt` owns that rule and the white `onPrimary` it
  * makes legible on every filled control.
  *
- * ## The light scheme's two groups
+ * ## The light scheme's neutral steps
  *
- * The light scheme mirrors the dark one's two groups rather than inventing separate
- * roles: the history ground and the answer card are both [LIGHT_CARD] (`#F7F7F7`), the
- * page behind them is [LIGHT_PAGE] (`#F0F0F0`), and the floating controls are
- * [surfaceContainerHighest] — overridden to white here — so a chip, capsule or jump
- * button is the brighter white group. The library's light palette cannot express that
- * by itself: `surfaceContainerHighest` is `#E8E8E8`, a grey, while `surfaceContainer`
- * and `background` are both pure white. The dark scheme already has the two groups —
- * `#242424` for the cards and history ground, `#2D2D2D` for the floating controls —
- * so it is untouched.
+ * The light scheme gives the page, history drawer and cards separate roles so the
+ * drawer can sit a step above the page without dragging every card with it: the page
+ * behind everything is [LIGHT_PAGE] (`#EEEEEE`), the history drawer and the ground it
+ * shares with the shrinking chat card are [LIGHT_DRAWER] (`#F4F4F4`), and answer and
+ * settings cards remain [LIGHT_CARD] (`#F7F7F7`). Floating controls take
+ * [surfaceContainerHighest] — overridden to white here — as their opaque fallback, so a
+ * chip, capsule or jump button is the brightest group. The library's light palette
+ * cannot express that by itself: `surfaceContainerHighest` is `#E8E8E8`, a grey, while
+ * `surfaceContainer` and `background` are both pure white. The dark scheme already has
+ * its two groups — `#242424` for the cards and history ground, `#2D2D2D` for the
+ * floating controls — so it is untouched.
  *
  * ## Mode
  *
@@ -166,22 +168,22 @@ fun PiKitMiuixTheme(
  * The light scheme: the library's roles, the app's two surface groups, and the accent.
  *
  * The surface roles are applied *after* the accent so a hue can never move the page,
- * card or control groups — the step that made the light scheme two groups is the one
- * thing the accent is not allowed to touch.
+ * drawer, card or control steps — those neutral separations are the one thing the
+ * accent is not allowed to touch.
  */
 private fun appLightScheme(accent: AccentColor): Colors =
     lightColorScheme()
         .withAccent(accent, dark = false)
         .copy(
             surface = LIGHT_PAGE,
-            background = LIGHT_CARD,
+            background = LIGHT_DRAWER,
             surfaceContainer = LIGHT_CARD,
             surfaceContainerHighest = Color.White,
             secondaryContainer = LIGHT_FIELD,
-            // The library's own #F0F0F0 is *this app's page*, so every filled
-            // secondary control — a group's "new configuration", a form's Cancel,
-            // the fetch beside Add — drew its label on a rectangle of its own page
-            // and disappeared. See `LIGHT_CONTROL`.
+            // The library's own #F0F0F0 was this app's page when the palette was first
+            // overridden, so every filled secondary control — a group's "new
+            // configuration", a form's Cancel, the fetch beside Add — drew its label on
+            // a rectangle of its own page and disappeared. See `LIGHT_CONTROL`.
             secondaryVariant = LIGHT_CONTROL,
             disabledSecondaryVariant = LIGHT_CONTROL,
         )
@@ -316,8 +318,8 @@ fun LightStatusBar() {
  * `isRuntimeShaderSupported()` is false below API 33 and on a device whose GPU cannot
  * run the blur shader. The material then falls back to [fill], the role that was the
  * whole of the old design: `surfaceContainerHighest`, white in the light scheme and
- * `#2D2D2D` in the dark one. That is the same two-group palette the cards use, so a
- * fallback control is still a step above the page rather than a tint of it.
+ * `#2D2D2D` in the dark one. That is the same neutral ramp the cards use, so a fallback
+ * control is still a step above the page rather than a tint of it.
  *
  * ## A tint was rejected, again
  *
@@ -336,9 +338,10 @@ fun LightStatusBar() {
  * rgb(230) on the light scheme. [material] is now passed to both kinds of control —
  * `GlassTopAppBar`'s buttons, every `GlassIconButton` on the chat page, and
  * `PiGlass.panel` — so every capsule, chip and field is cut from one body. On the
- * empty light conversation `puredThinGlass` measured rgb(230) against the rgb(240)
- * page, i.e. darker than the page and reading as a hole; the popup material at 28dp
- * measures rgb(249) on the same page, a visible nine-step lift.
+ * former rgb(240) page `puredThinGlass` measured rgb(230), i.e. darker than the page
+ * and reading as a hole; the popup material at 28dp was chosen over it. With the
+ * page now at rgb(238) the popup material still renders the controls at rgb(249), an
+ * eleven-step lift, and the glass geometry and stroke are unchanged.
  */
 object PiGlass {
 
@@ -350,7 +353,7 @@ object PiGlass {
      * The body every PiKit glass control is cut from.
      *
      * Miuix's `puredThinGlass` is tuned for a bar over a page with text under it: its two
-     * white layers move a flat `#F0F0F0` page by only a few RGB steps, and an empty
+     * white layers move a flat light page by only a few RGB steps, and an empty
      * conversation — the one screen with nothing scrolling under the header or composer —
      * therefore drew its capsules and chips as the page itself. The popup material is the
      * library's own stronger mix (60% white in both colour layers) for a control that has
@@ -556,19 +559,19 @@ object PiTone {
      * ## Why this is a wash of the surface's own ink
      *
      * A code block and an inline code span are drawn on *three* different
-     * backgrounds — the answer card's `surfaceContainer`, a page's `surface`, and the
-     * reader's own `secondaryContainer` prompt — and a single
-     * palette role cannot be a step away from all three. Measured on the library's
-     * own light scheme, `secondaryContainer` (#F0F0F0) is a 15-point step away from
-     * the white card and the same colour as the app's `#F0F0F0` page, so the same
-     * block read as a well in the transcript and disappeared on a #F0F0F0 page; in the
-     * dark scheme `surfaceContainerHigh` *is* the card's own #242424 and the block
-     * disappeared outright.
+     * backgrounds — the answer card's `surfaceContainer`, the page's `surface`, and
+     * the reader's own prompt fill — and a single palette role cannot be a step away
+     * from all three. The library's `secondaryContainer` (#F0F0F0) is a 15-point step
+     * from the white card, but only two levels above the app's #EEEEEE page; when the
+     * page was that same #F0F0F0, the block disappeared on it outright. In the dark
+     * scheme `surfaceContainerHigh` *is* the card's own #242424 and the block
+     * disappeared there too.
      *
      * A wash of `onSurface` at one alpha answers all three at once, because it is
      * not a colour but a *contrast*: black at 10% over white is #E6E6E6, over the
-     * `#F0F0F0` page it is #D8D8D8, and over the tinted prompt #D8D8D8 — the same
-     * relative step in each case, which is what "the same depth everywhere" means.
+     * `#F7F7F7` answer card it is #DEDEDE, and over the `#EEEEEE` page it is #D6D6D6 —
+     * the same relative step in each case, which is what "the same depth everywhere"
+     * means.
      * In the dark scheme the same 10% of a near-white ink lightens #242424 to
      * #3D3D3D and black to #181818, again by the same step. The library's palette
      * supplies both the ink and the alpha is this file's one number.
@@ -626,7 +629,7 @@ object PiTone {
      * ## Why not a translucent wash
      *
      * It was `primary.copy(alpha = 0.14f)` — the same mechanism as [inset] — and it is
-     * transparent over *the page*, which is `surface`: #F0F0F0 in the light scheme and
+     * transparent over *the page*, which is `surface`: #EEEEEE in the light scheme and
      * **black** in the dark one. 14% of #277AF7 over black is #061122, a shade that is
      * not blue at all until it is beside something blacker; the bubble disappeared into
      * the page it was drawn on. A fill has to be relative to its *content* colour rather
@@ -662,34 +665,39 @@ private const val CONTROL_DISABLED_INK_ALPHA = 0.45f
 private val FLOATING_BLUR_RADIUS = 28.dp
 
 /**
- * The light scheme's page: `#F0F0F0`, one step below Miuix's `#F7F7F7` page.
+ * The light scheme's page: `#EEEEEE`, two steps below its former `#F0F0F0`.
  *
- * It is the field behind the answer cards and the history drawer. The card and drawer
- * ground share [LIGHT_CARD] so the two read as one group, and the floating controls take
- * white from [surfaceContainerHighest]. The dark scheme already has that two-group
- * arrangement — #242424 for cards and history, #2D2D2D for floating controls — so it is
- * untouched.
+ * It is the field behind every page and the chat card. The history drawer moved one
+ * step further in [LIGHT_DRAWER] while the cards stayed at [LIGHT_CARD]; all three
+ * carry the same neutral hue, so the separation is tonal rather than a tint. Controls
+ * take white from [surfaceContainerHighest] as their opaque fallback and keep the
+ * unchanged popup glass material, which still renders rgb(249) over this page. The
+ * dark scheme keeps its two ground steps — #242424 for cards and history, #2D2D2D for
+ * floating controls — and is untouched.
  */
-private val LIGHT_PAGE = Color(0xFFF0F0F0)
+private val LIGHT_PAGE = Color(0xFFEEEEEE)
 
-/** The light scheme's answer-card and history-ground group: `#F7F7F7`. */
+/** The light scheme's history-drawer ground: `#F4F4F4`, three steps below the cards. */
+private val LIGHT_DRAWER = Color(0xFFF4F4F4)
+
+/** The light scheme's answer-card and settings-card group: `#F7F7F7`. */
 private val LIGHT_CARD = Color(0xFFF7F7F7)
 
 /** The light scheme's field fill: a step below the card group, `#E8E8E8`. */
 private val LIGHT_FIELD = Color(0xFFE8E8E8)
 
 /**
- * The light scheme's secondary-control fill: `#E6E6E6`, one step below the page.
+ * The light scheme's secondary-control fill: `#E6E6E6`, below the page and cards.
  *
  * The library fills a secondary `Button` and `TextButton` with `secondaryVariant`, which
  * its own scheme sets to `#F0F0F0` — one step below *its* page (`#F7F7F7`). This app
- * overrides the page to `#F0F0F0` and the card to `#F7F7F7`, so the library's fill became
- * the page exactly: the history page's "new configuration" row, the model form's Cancel
- * and Fetch, a preset's Restore, and a dialog answer whose panel was near the page all
- * drew a label with no visible button under it. `#E6E6E6` is the library's own `secondary`
- * grey, so it is a colour the palette already has rather than a new one; it sits 10 steps
- * below the page and 17 below the card, and the scheme's `onSecondaryVariant` ink
- * (`#303030`) is 10:1 on it.
+ * originally overrode the page to that same `#F0F0F0`, so the library's fill became the
+ * page exactly: the history page's "new configuration" row, the model form's Cancel and
+ * Fetch, a preset's Restore, and a dialog answer whose panel was near the page all drew
+ * a label with no visible button under it. `#E6E6E6` is the library's own `secondary`
+ * grey, so it is a colour the palette already has rather than a new one; against the
+ * current `#EEEEEE` page it sits 12 steps below and 17 below the `#F7F7F7` card, and
+ * the scheme's `onSecondaryVariant` ink (`#303030`) is 10:1 on it.
  *
  * The disabled fill moves with it, and to the same value: the library's disabled secondary
  * (`#F2F2F2`) is *lighter* than this app's page, so a disabled button would have vanished
@@ -712,11 +720,11 @@ private const val CARD_ON_GLASS_ALPHA = 0.04f
 /**
  * How much of the surface's own ink a quotation's fill is washed with.
  *
- * 10% is the smallest step that reads as a *well* on the lightest surface the app
- * draws (the `#F0F0F0` page, where it lands at `#D8D8D8`) rather than as a JPEG
- * artifact, and it is still light enough that a code block does not become a dark
- * panel in the light scheme. The step it leaves on the dark scheme's #242424 card
- * (#3D3D3D) is the same one, which is the point of a wash.
+ * 10% is the smallest step that reads as a *well* on the light surfaces the app draws:
+ * it lands at `#DEDEDE` on the `#F7F7F7` card and `#D6D6D6` on the `#EEEEEE` page,
+ * rather than reading as a JPEG artifact, and it is still light enough that a code
+ * block does not become a dark panel in the light scheme. The step it leaves on the
+ * dark scheme's #242424 card (#3D3D3D) is the same one, which is the point of a wash.
  */
 private const val INSET_ALPHA = 0.10f
 

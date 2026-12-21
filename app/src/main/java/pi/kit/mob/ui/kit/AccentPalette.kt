@@ -210,7 +210,7 @@ private const val PROMPT_SHARE_DARK = 0.34f
  * Where a base counts as dark, for the two shares above.
  *
  * 0.2 is between the light scheme's card (`#F7F7F7`, luminance 0.93) and page
- * (`#F0F0F0`, 0.87) on one side, and the dark scheme's `#242424` card (0.017) on the
+ * (`#EEEEEE`, 0.85) on one side, and the dark scheme's `#242424` card (0.017) on the
  * other — no base the palette offers is near the boundary, so this tests *which
  * scheme* rather than a taste threshold.
  */

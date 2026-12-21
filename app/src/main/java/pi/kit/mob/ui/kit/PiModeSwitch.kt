@@ -210,9 +210,9 @@ fun PiModeSwitch(
             // The same body as every other floating control: the library's segmented
             // row defaults to `puredThinGlass`, whose light third layer is 40% white
             // against the 60% the rest of the app's capsules, chips and discs use.
-            // Measured side by side on the drawer's #F7F7F7 panel, the thin track sat
-            // at rgb(237) against the settings disc's rgb(251): the switch read as a
-            // control of a second, weaker material in the same footer.
+            // Measured side by side on the drawer panel when it was #F7F7F7, the thin
+            // track sat at rgb(237) against the settings disc's rgb(251): the switch
+            // read as a control of a second, weaker material in the same footer.
             material = PiGlass.material(),
             // No shadow, with every other glass control: the library's `Float` is a
             // 24-unit halo around the track and each tab.

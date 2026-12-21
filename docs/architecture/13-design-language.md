@@ -97,13 +97,16 @@ at 28dp, the library's own stronger white mix — the OS4 small edge stroke, an
 opaque fallback and **no shadow**; `PiGlass.fill()` remains that fallback and is what `piGlass()` uses
 when no backdrop exists. The material is load-bearing on a flat page: `glassPanel`
 with no material draws the blurred backdrop alone, which over an empty page is the page
-itself. Measured on the empty light conversation, `puredThinGlass` drew the header
-capsules, chips and composer frame at rgb(230) against a rgb(240) page — *darker* than
-the page, so each control read as a hole rather than as an object; the popup material
-at 28dp brings the same controls to rgb(249), a nine-step lift, and the populated
-conversation's text shows through the same body. On the drawer's `#F7F7F7` panel the
-settings disc lands at rgb(251), only a 4-step fill, which is why it carries Miuix's
-small bloom stroke for its edge rather than a shadow. Before any material was added the leading
+itself. On the former rgb(240) empty light conversation, `puredThinGlass` drew the
+header capsules, chips and composer frame at rgb(230) — *darker* than the page, so each
+control read as a hole rather than as an object; the popup material at 28dp brought the
+same controls to rgb(249) and was chosen over it. With the light page now at
+rgb(238), the popup material still renders the same controls at rgb(249), an
+eleven-step lift, and the populated conversation's text shows through the same body.
+On the drawer's rgb(244) panel the floating controls measure rgb(248–251) according to
+the surface gradient — a 4–7-step fill, less than the page's lift, which is why they
+carry Miuix's small bloom stroke for their edge rather than a shadow. Before any
+material was added the leading
 `GlassIconButton` sampled rgb(239) while the trailing `PiGlass.panel` sampled rgb(230)
 beside it; both ends of one row now share one material. The old `PiGlass` KDoc
 said a real backdrop blur was impossible because Compose has no backdrop filter — that
@@ -130,42 +133,52 @@ light/dark mode and nothing else about colour:
 
 The controller's dark scheme is Miuix's `darkColorScheme()` untouched. The light
 scheme keeps the library's blue `#3482FF` primary, `#E0E0E0` divider, disabled pairs and
-slider track; the page's two groups are set explicitly:
+slider track; its neutral surfaces are set explicitly in four steps:
 
-- `surface` — `#F0F0F0`, the page behind the cards;
-- `background` and `surfaceContainer` — `#F7F7F7`, one colour for the history ground and
-  the answer cards;
-- `surfaceContainerHighest` — white, the floating controls;
-- `secondaryContainer` — `#E8E8E8`, so fields stay a step below the card group;
+- `surface` — `#EEEEEE` (238), the light page behind the cards, used by every `PiPage`
+  and by the chat card;
+- `background` — `#F4F4F4` (244), the history drawer and the stage ground shared with
+  the shrinking chat card; it is deliberately **not** the card role;
+- `surfaceContainer` — `#F7F7F7` (247), the answer cards and settings cards;
+- `surfaceContainerHighest` — white, the opaque fallback of floating controls; their
+  popup glass material still composites to rgb(249) on the empty light page;
+- `secondaryContainer` — `#E8E8E8`, the recessed fill of fields;
 - `secondaryVariant` — `#E6E6E6`, the fill of every secondary control.
 
 **A filled secondary control had to move with the page, and its absence was the bug.**
 Miuix fills a secondary `Button` and `TextButton` with `secondaryVariant`, which its own
-light scheme sets to `#F0F0F0` — one step below *its* `#F7F7F7` page. This app's page is
-`#F0F0F0`, so the library's control fill and the page became the same colour: the model
-settings' **new configuration** row drew its label on the page itself, and a measured
-screenshot showed a word with no button around it. It was not one call site. The model
-form's **Cancel** and **Fetch**, a chat preset's **Restore**, and the dialogs' answer pair
-whose panel is the card group all took the same default — the last of those a faint wash
-on `#F7F7F7` rather than a control. `#E6E6E6` is the library's own `secondary` grey, so the
-palette gains no colour it did not have; it sits 10 steps below the page and 17 below the
-card, and the scheme's `onSecondaryVariant` ink (`#303030`) is 10:1 on it. The disabled
-fill moves with it and to the same value, because the library's `#F2F2F2` is *lighter* than
-the page — a disabled button would have vanished in the one state that most needs a shape;
-a disabled secondary control keeps its rectangle and fades only its ink. The dark scheme
+light scheme sets to `#F0F0F0` — one step below *its* `#F7F7F7` page. When this app's page
+was that same `#F0F0F0`, the library's control fill and the page became one colour: the
+model settings' **new configuration** row drew its label on the page itself, and a
+measured screenshot showed a word with no button around it. It was not one call site. The
+model form's **Cancel** and **Fetch**, a chat preset's **Restore**, and the dialogs'
+answer pair whose panel is the card group all took the same default — the last of those a
+faint wash on `#F7F7F7` rather than a control. `#E6E6E6` is the library's own `secondary`
+grey, so the palette gains no colour it did not have; against the current `#EEEEEE` page
+it sits 12 steps below and 17 below the `#F7F7F7` card, and the scheme's
+`onSecondaryVariant` ink (`#303030`) is 10:1 on it. The disabled fill moves with it and to
+the same value, because the library's `#F2F2F2` is still *lighter* than the `#EEEEEE`
+page — a disabled button would have vanished in the one state that most needs a shape; a
+disabled secondary control keeps its rectangle and fades only its ink. The dark scheme
 needs none of this: its `secondaryVariant` (`#434343`) is plainly above its black page.
 
-**Why the light palette is overridden: it has no two-group step.** `background`,
+**Why the light palette is overridden: it has no neutral step.** `background`,
 `surfaceVariant` and `surfaceContainer` are all `#FFFFFF` in `lightColorScheme()`, and
 its `surfaceContainerHighest` is `#E8E8E8` — a grey, not a brighter white. The dark
-scheme has the two groups naturally: `#242424` for the history ground and the answer
-cards, `#2D2D2D` for the floating controls. The light scheme mirrors that with
-`#F7F7F7` for the card/history group and `#FFFFFF` for the controls, over a `#F0F0F0`
-page; the floating buttons are the brighter white group rather than grey.
-
-A page assembled from the library's components is still drawn in the colours those
-components were drawn for; the page's two groups are the price of removing the shadows
-without losing the layers.
+scheme already separates its grounds from the floating controls: `#242424` for the
+history ground and answer cards, `#2D2D2D` for the controls' fallback, and it is left
+untouched. The light scheme first mirrored that with a `#F7F7F7` ground shared by the
+drawer and cards over a `#F0F0F0` page, but the glass controls rendered at rgb(249)
+stood only nine levels above that page and two above the drawer ground. Increasing
+the contrast by strengthening the outline or tinting the glass was rejected: the light
+glass already carries a white bloom highlight, so a darker rim added a second edge over
+it, while a cool tint changed the neutral material. The palette moved instead:
+`#EEEEEE` page, `#F4F4F4` drawer ground, `#F7F7F7` cards, with the control fill and
+material untouched. On the empty light conversation the rendered gaps are 11 levels
+from page to control and 4–7 from drawer ground to the shaded controls; dark mode keeps
+its existing values. This is the same reason the library's default palette is
+overridden at all: a page assembled from its components keeps their shapes, and
+explicit neutral steps are the price of removing shadows without losing the layers.
 
 **The accent is one hue, and it does not re-decide the palette.** The rewrite first
 fed a `ThemeColor` seed to the library's `keyColor` and let its material-colour engine
@@ -935,7 +948,7 @@ from where the thumb left it. While the card is out, a transparent target over i
 the touches: a tap closes the drawer, a leftward drag is the same gesture that closes it,
 and the panel beside it keeps its own rows, taps and drag. There is no dim any more, and
 the separation is a palette step: the panel is painted `background` — #242424 in the dark
-scheme and #F7F7F7 in the light one — under a `surface` card, black in dark and #F0F0F0
+scheme and #F4F4F4 in the light one — under a `surface` card, black in dark and #EEEEEE
 in light. A panel painted `surface` in both schemes was the same colour as the card in the
 dark one, so the two halves of the screen were divided by a gesture with nothing to see at
 the division: the drawer read as one page split by a seam that was not there.
@@ -956,9 +969,11 @@ replaced crossed its 23-level falloff in flat 4–25px bands on the 720px emulat
 reads as concentric steps rather than depth. Below API 33 the three concentric layers
 (96dp at 20%, 56dp at 30%, 32dp at 50% of the strength) remain, each bitmap edge under
 the next larger layer's tail so the cut tail is never the last thing drawn. The
-strength follows the surface the shadow is cast on: 0.20 over the light scheme's
-#F7F7F7 and 0.52 over the dark scheme's #242424, where the old 0.18 measured only
-three levels (36→33) and read as no shadow at all.
+strength follows the surface the shadow is cast on: 0.20 in the light scheme and 0.52 in
+the dark one, where the old 0.18 measured only three levels (36→33) and read as no
+shadow at all. The light constant was calibrated on the former #F7F7F7 ground; the
+drawer ground is now #F4F4F4 and the strength is left unchanged, so the tonal adjustment
+does not also retune the transition shadow.
 The shadow is either off (at rest, where the page is the window and has no edge to lift
 from) or at its full depth; fading it with progress kept the seam flat for most of the
 drag and made the halo pop out only in the last frames. What changes instead is the

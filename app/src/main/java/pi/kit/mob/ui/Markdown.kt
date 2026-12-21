@@ -486,7 +486,7 @@ internal data class InlineStyle(
  * container roles — because the same renderer draws on three different backgrounds and
  * no single role can be a step away from all of them. `secondaryContainer` was the last
  * attempt: it is a fixed #F0F0F0, so on the answer card's white it read as a well, it
- * disappeared on the app's own #F0F0F0 page, and in the dark scheme
+ * disappeared on the then-#F0F0F0 page, and in the dark scheme
  * `surfaceContainerHigh` (the role before it) *is* the card's own #242424 and the fill
  * disappeared outright. A 10% wash is the same relative step everywhere, in both
  * schemes; `PiTone.inset`'s KDoc has the arithmetic.
