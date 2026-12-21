@@ -2167,7 +2167,16 @@ private fun ChatPage(
                                                     else Modifier,
                                                 )
                                                 .pointerInput(card.key) {
-                                                    detectTapGestures(onLongPress = { latestOpenMenu.value(it) })
+                                                    detectTapGestures(
+                                                        // The page's outside-tap detector lives in the Main pass,
+                                                        // where this card's long-press detector has already consumed
+                                                        // the down event. A plain tap on a bubble therefore never
+                                                        // reached it and left the composer focused with the keyboard
+                                                        // up. Inner clickables consume before this handler, so the
+                                                        // composer's own controls still keep the keyboard they use.
+                                                        onTap = { focusManager.clearFocus() },
+                                                        onLongPress = { latestOpenMenu.value(it) },
+                                                    )
                                                 },
                                         ) {
                                             TranscriptCardView(
