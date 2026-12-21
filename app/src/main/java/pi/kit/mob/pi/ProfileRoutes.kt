@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
@@ -139,7 +140,17 @@ internal fun isolatedNativeProfile(
         val modelFacts = modelDefinitionFacts(facts).filterKeys { it != "api" && it != "baseUrl" }.toMutableMap()
         val compat = (native ?: facts)["compat"] as? JsonObject
         if (compat != null) modelFacts["compat"] = compat
-        val definition = pikitModelDefinition(ModelEntry(id, JsonObject(modelFacts), profile.settingsFor(id)))
+        // A non-blank `baseUrl` on a built-in profile is a relay when it names another
+        // origin than the model's own. The native `compat` table describes the official
+        // host, and at least one relay forwards a DeepSeek-format request carrying both
+        // `thinking` and `reasoning_effort` to an upstream that rejects the pair. See
+        // [relayedModelFacts].
+        val projected = if (profile.baseUrl.isNotBlank() && endpointOrigin(baseUrl) != endpointOrigin(facts.baseUrlName())) {
+            relayedModelFacts(JsonObject(modelFacts))
+        } else {
+            JsonObject(modelFacts)
+        }
+        val definition = pikitModelDefinition(ModelEntry(id, projected, profile.settingsFor(id)))
         buildJsonObject {
             definition.forEach { (key, value) -> put(key, value) }
             put("api", api)
@@ -155,9 +166,9 @@ internal fun isolatedNativeProfile(
     }
 }
 
-private data class EndpointOrigin(val scheme: String, val host: String, val port: Int)
+internal data class EndpointOrigin(val scheme: String, val host: String, val port: Int)
 
-private fun endpointOrigin(value: String): EndpointOrigin? {
+internal fun endpointOrigin(value: String): EndpointOrigin? {
     val uri = runCatching { URI(value) }.getOrNull() ?: return null
     val scheme = uri.scheme?.lowercase()?.takeIf { it == "https" || it == "http" } ?: return null
     val host = uri.host?.lowercase() ?: return null
@@ -166,6 +177,51 @@ private fun endpointOrigin(value: String): EndpointOrigin? {
 }
 
 internal fun JsonObject?.string(key: String): String? = (this?.get(key) as? JsonPrimitive)?.contentOrNull
+
+/**
+ * One model's facts as a **relay** in front of a built-in provider needs them.
+ *
+ * `compat.thinkingFormat = "deepseek"` is the official DeepSeek dialect: `thinking.type`
+ * turns thinking on or off and, when the host is known to honour effort, a second
+ * `reasoning_effort` names the level. That second field is a statement about the host,
+ * and a relay can disagree about it.
+ *
+ * Measured through `https://cf.api.fan/v1` with a `deepseek-sale` token on 2026-12-21,
+ * `deepseek-flash` and `reasoning_effort: "max"`: official `api.deepseek.com` answers
+ * `200` with both fields; the relay answers `400 packy_invalid_request_error` whenever
+ * both are present — for every effort value, and even with `thinking.type = "disabled"`
+ * — while either field alone answers `200`. The same relay's `openai` dialect sends
+ * only `reasoning_effort`, and `"none"` turns thinking off. So a relay gets the
+ * OpenAI-style form: `thinkingFormat = "openai"` (pi-ai sends `reasoning_effort` alone),
+ * and an explicit `off: "none"` for a model whose map left `off` implicit through
+ * `thinking.type`. Models that already say `supportsReasoningEffort: false` never send
+ * the second field and are left untouched — their `thinking.type` is the only control
+ * their host accepts.
+ *
+ * The rest of `compat` is kept: `requiresReasoningContentOnAssistantMessages`,
+ * `maxTokensField`, `supportsStore`, the strict-tool and mid-conversation flags all
+ * describe how requests are shaped rather than the one field this relay rejects.
+ */
+internal fun relayedModelFacts(facts: JsonObject): JsonObject {
+    val compat = facts["compat"] as? JsonObject ?: return facts
+    if (compat.string("thinkingFormat") != "deepseek") return facts
+    if ((compat["supportsReasoningEffort"] as? JsonPrimitive)?.booleanOrNull == false) return facts
+    val relayedCompat = JsonObject(
+        compat + mapOf(
+            "thinkingFormat" to JsonPrimitive("openai"),
+            "supportsReasoningEffort" to JsonPrimitive(true),
+        ),
+    )
+    val levels = facts["thinkingLevelMap"] as? JsonObject
+    val relayedLevels = if (levels != null && levels["off"] == null) {
+        JsonObject(levels + ("off" to JsonPrimitive("none")))
+    } else {
+        null
+    }
+    return JsonObject(
+        facts + mapOf("compat" to relayedCompat) + (relayedLevels?.let { mapOf("thinkingLevelMap" to it) } ?: emptyMap()),
+    )
+}
 
 /** Compare values the old writer tracked; leave other user fields and providers alone. */
 internal fun withdrawNativeProjection(existing: JsonObject, snapshot: PiConfigSnapshot): JsonObject {

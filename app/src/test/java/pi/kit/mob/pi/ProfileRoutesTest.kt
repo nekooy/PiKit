@@ -3,6 +3,10 @@ package pi.kit.mob.pi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -43,6 +47,106 @@ class ProfileRoutesTest {
         val first = json("""{"api":"openai-completions","baseUrl":"https://api.example/v1"}""")
         val second = json("""{"api":"anthropic-messages","baseUrl":"https://api.example"}""")
         assertNull(isolatedNativeProfile(profile, mapOf("first" to first, "second" to second), emptyMap()))
+    }
+
+    private fun deepseekFact(compat: String = """{"supportsStore":false,"maxTokensField":"max_tokens","requiresReasoningContentOnAssistantMessages":true,"thinkingFormat":"deepseek","supportsStrictMode":true,"supportsMidConvoSystemMessages":true}""") = json(
+        """
+        {
+          "id": "deepseek-flash",
+          "api": "openai-completions",
+          "baseUrl": "https://api.deepseek.com",
+          "reasoning": true,
+          "thinkingLevelMap": {"minimal": null, "low": "low", "medium": null, "high": "high", "max": "max"},
+          "input": ["text", "image"],
+          "contextWindow": 1000000,
+          "maxTokens": 384000,
+          "compat": $compat
+        }
+        """.trimIndent(),
+    )
+
+    private fun projectedModel(profile: ModelProfile = this.profile, fact: JsonObject = deepseekFact()): JsonObject =
+        isolatedNativeProfile(
+            profile,
+            mapOf("deepseek-flash" to fact),
+            mapOf("deepseek-flash" to fact),
+        )!!["models"]!!.jsonArray.single().jsonObject
+
+    @Test
+    fun `an official DeepSeek profile keeps the official dialect`() {
+        val compat = projectedModel()["compat"]!!.jsonObject
+        assertEquals("deepseek", compat["thinkingFormat"]!!.jsonPrimitive.content)
+        assertFalse("supportsReasoningEffort" in compat)
+        val levels = projectedModel()["thinkingLevelMap"]!!.jsonObject
+        assertFalse("off" in levels)
+    }
+
+    @Test
+    fun `a relay in front of DeepSeek is asked with reasoning_effort alone`() {
+        // cf.api.fan's DeepSeek relay rejects a request carrying both `thinking` and
+        // `reasoning_effort`; pi-ai's `openai` format sends only the latter, and `off`
+        // needs an explicit `none` because that format has no `thinking.type` switch.
+        val model = projectedModel(profile.copy(baseUrl = "https://cf.api.fan/v1"))
+        val compat = model["compat"]!!.jsonObject
+        assertEquals("openai", compat["thinkingFormat"]!!.jsonPrimitive.content)
+        assertEquals(true, compat["supportsReasoningEffort"]!!.jsonPrimitive.boolean)
+        assertEquals("max_tokens", compat["maxTokensField"]!!.jsonPrimitive.content)
+        assertEquals(false, compat["supportsStore"]!!.jsonPrimitive.boolean)
+        assertEquals(
+            true,
+            compat["requiresReasoningContentOnAssistantMessages"]!!.jsonPrimitive.boolean,
+        )
+        assertEquals(true, compat["supportsStrictMode"]!!.jsonPrimitive.boolean)
+        assertEquals(true, compat["supportsMidConvoSystemMessages"]!!.jsonPrimitive.boolean)
+        val levels = model["thinkingLevelMap"]!!.jsonObject
+        assertEquals("none", levels["off"]!!.jsonPrimitive.content)
+        assertEquals("max", levels["max"]!!.jsonPrimitive.content)
+        assertEquals("https://cf.api.fan/v1", model["baseUrl"]!!.jsonPrimitive.content)
+        assertEquals("openai-completions", model["api"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `an explicit official origin is not treated as a relay`() {
+        val compat = projectedModel(profile.copy(baseUrl = "https://api.deepseek.com/v1"))["compat"]!!.jsonObject
+        assertEquals("deepseek", compat["thinkingFormat"]!!.jsonPrimitive.content)
+        assertFalse("supportsReasoningEffort" in compat)
+    }
+
+    @Test
+    fun `a relay model that never sends reasoning_effort is left alone`() {
+        // Xiaomi's compat pins supportsReasoningEffort=false: it sends only `thinking.type`,
+        // which the relay accepts, and switching it to `reasoning_effort` would ask for a
+        // field its host does not understand.
+        val fact = deepseekFact(
+            """{"thinkingFormat":"deepseek","supportsReasoningEffort":false,"maxTokensField":"max_tokens"}""",
+        )
+        val model = projectedModel(profile.copy(baseUrl = "https://cf.api.fan/v1"), fact)
+        val compat = model["compat"]!!.jsonObject
+        assertEquals("deepseek", compat["thinkingFormat"]!!.jsonPrimitive.content)
+        assertEquals(false, compat["supportsReasoningEffort"]!!.jsonPrimitive.boolean)
+        assertFalse("off" in model["thinkingLevelMap"]!!.jsonObject)
+    }
+
+    @Test
+    fun `a relayed second profile copies the same dialect fix for every model`() {
+        val relay = profile.copy(provider = "deepseek", baseUrl = "https://cf.api.fan/v1")
+        val entry = builtInProviderObject(
+            relay.copy(modelId = "deepseek-flash", models = listOf("deepseek-flash", "deepseek-v4-pro")),
+            mapOf("deepseek-flash" to deepseekFact(), "deepseek-v4-pro" to deepseekFact()),
+        )!!
+        for (model in entry["models"]!!.jsonArray) {
+            val obj = model.jsonObject
+            val compat = obj["compat"]?.jsonObject ?: error("model has no compat: $obj")
+            assertEquals("openai", compat["thinkingFormat"]!!.jsonPrimitive.content)
+            assertEquals("none", obj["thinkingLevelMap"]!!.jsonObject["off"]!!.jsonPrimitive.content)
+        }
+        // The official profile still gets the native dialect even when it is the first one.
+        val official = builtInProviderObject(
+            profile.copy(modelId = "deepseek-flash"),
+            mapOf("deepseek-flash" to deepseekFact()),
+        )!!
+        val compat = official["models"]!!.jsonArray.single().jsonObject["compat"]!!.jsonObject
+        assertEquals("deepseek", compat["thinkingFormat"]!!.jsonPrimitive.content)
     }
 
     @Test

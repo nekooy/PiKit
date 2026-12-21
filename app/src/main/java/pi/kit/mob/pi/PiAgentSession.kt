@@ -3761,6 +3761,8 @@ internal fun builtInProviderObject(
     val api = known?.apiName().orEmpty()
     val baseUrl = normalizeApiBaseUrl(profile.baseUrl, api).ifBlank { known?.baseUrlName().orEmpty() }
     if (baseUrl.isEmpty() || api.isEmpty()) return null
+    val relayed = profile.baseUrl.isNotBlank() &&
+        endpointOrigin(baseUrl) != endpointOrigin(known?.baseUrlName().orEmpty())
     return buildJsonObject {
         put("name", profile.displayName)
         put("baseUrl", baseUrl)
@@ -3770,7 +3772,8 @@ internal fun builtInProviderObject(
             "models",
             buildJsonArray {
                 for (id in models) {
-                    val facts = modelFacts[id]?.let(::withoutHostFields) ?: JsonObject(emptyMap())
+                    val raw = modelFacts[id]?.let(::withoutHostFields) ?: JsonObject(emptyMap())
+                    val facts = if (relayed) relayedModelFacts(raw) else raw
                     add(pikitModelDefinition(ModelEntry(id, facts, profile.settingsFor(id))))
                 }
             },
