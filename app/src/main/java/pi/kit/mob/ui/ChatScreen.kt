@@ -1936,22 +1936,24 @@ private fun ChatPage(
             // instead of at the top of the chip row, which is where the band's own edge used
             // to fall.
             val density = LocalDensity.current
-            // The transcript is laid out at the closed foot while the keyboard opens,
-            // floating its full previous layout upward until the animation reaches the
-            // target, and only then does it commit the taller padding and its end scroll
-            // in one frame. Laying it out at the target foot immediately and floating it
-            // back down clipped the rows above the target viewport: the layer showed
-            // only the answer tail sliding inside a blank page (§7.1).
+            // The transcript scrolls with the keyboard: its content padding is raised
+            // to the keyboard's destination at the first animated step, and the list
+            // itself consumes the live rise as scroll. A layer translated instead
+            // moves rows that the list has no range to scroll — a short conversation
+            // was pushed off the top of the screen — and a translated copy is not the
+            // list's own layout (§7.1).
             val imeTarget = WindowInsets.imeAnimationTarget
             val airPx = with(density) { BAND_AIR.roundToPx() }
             var bandContentPx by remember { mutableIntStateOf(0) }
             var bandHeightPx by remember { mutableIntStateOf(0) }
             var transcriptFootPx by remember { mutableStateOf<Int?>(null) }
+            val keyboardScrollPx = remember { mutableFloatStateOf(0f) }
             val bottomStack: Dp = with(density) {
                 (bandContentPx + (transcriptFootPx ?: 0)).toDp()
             }
             val syncTranscriptFoot: () -> Unit = {
                 val barsPx = barInsets.getBottom(density)
+                val restFoot = composerFootPx(imePx = 0, barsPx = barsPx, airPx = airPx)
                 val targetFoot = composerFootPx(
                     imePx = if (historyOpen) 0 else imeTarget.getBottom(density),
                     barsPx = barsPx,
@@ -1962,16 +1964,36 @@ private fun ChatPage(
                     barsPx = barsPx,
                     airPx = airPx,
                 )
-                val nextFoot = nextTranscriptLayoutFootPx(
-                    committedFootPx = transcriptFootPx,
+                val nextFoot = nextTranscriptReserveFootPx(
+                    reservedFootPx = transcriptFootPx,
                     targetFootPx = targetFoot,
                     liveFootPx = liveFoot,
+                    restFootPx = restFoot,
                 )
-                if (transcriptFootPx != nextFoot) {
-                    transcriptFootPx = nextFoot
+                if (transcriptFootPx != nextFoot) transcriptFootPx = nextFoot
+            }
+            // The list scrolls itself through the keyboard's rise. `dispatchRawDelta`
+            // cannot be called from a size callback (it starts a measure pass of its own
+            // and Compose refuses measure inside measure), so the live foot is observed
+            // here and the difference not yet consumed is dispatched from this coroutine.
+            LaunchedEffect(listState, density, historyOpen) {
+                snapshotFlow {
+                    val barsPx = barInsets.getBottom(density)
+                    val liveFoot = composerFootPx(
+                        imePx = if (historyOpen) 0 else imeInsets.getBottom(density),
+                        barsPx = barsPx,
+                        airPx = airPx,
+                    )
+                    transcriptKeyboardScrollPx(
+                        liveFootPx = liveFoot,
+                        restFootPx = composerFootPx(imePx = 0, barsPx = barsPx, airPx = airPx),
+                    )
+                }.collect { wanted ->
                     if (follow.follows && !listState.isScrollInProgress) {
-                        val count = listState.layoutInfo.totalItemsCount
-                        if (count > 0) listState.requestScrollToItem(count - 1, TRANSCRIPT_END_REQUEST)
+                        val delta = wanted - keyboardScrollPx.value
+                        if (delta != 0f) {
+                            keyboardScrollPx.value += listState.dispatchRawDelta(delta)
+                        }
                     }
                 }
             }
@@ -2022,25 +2044,7 @@ private fun ChatPage(
                             } else {
                                 Modifier
                             },
-                        )
-                        // Inside the backdrop recording, so the glass samples a stationary
-                        // coordinate space while the recorded transcript floats over it.
-                        .graphicsLayer {
-                            val applied = transcriptFootPx ?: return@graphicsLayer
-                            // A transcript that is not following stays where it was read;
-                            // the padding commit at the end of the animation keeps its
-                            // first visible item anchored without moving it.
-                            if (!follow.follows) {
-                                translationY = 0f
-                                return@graphicsLayer
-                            }
-                            val currentFoot = composerFootPx(
-                                imePx = if (historyOpen) 0 else imeInsets.getBottom(this),
-                                barsPx = barInsets.getBottom(this),
-                                airPx = BAND_AIR.roundToPx(),
-                            )
-                            translationY = transcriptFloatOffsetPx(applied, currentFoot)
-                        },
+                        ),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     // **No selection container around the whole transcript.**
@@ -2319,6 +2323,11 @@ private fun ChatPage(
                     hasCards = cards.isNotEmpty(),
                     follow = follow,
                     programmatic = programmatic,
+                    // The raised foot leaves `canScrollForward` true for the whole rise
+                    // even while the list is exactly following it. The jump control asks
+                    // this rather than reading a keyboard scroll as a reader shortfall;
+                    // a reader who scrolls away turns `follows` off and gets it back.
+                    keyboardScrolling = { follow.follows && keyboardScrollPx.value > 0f },
                     label = text.chat.jumpToLatest,
                     bandHeightPx = bandHeightPx,
                     modifier = Modifier.align(Alignment.BottomEnd),
@@ -2430,10 +2439,11 @@ private fun ChatPage(
                     // enter the header's band; a field taller than the room that leaves
                     // scrolls inside its own frame instead of pushing Cancel off-screen.
                     .composerTopClearance(headerSpace)
-                    // Inside `bandBottom`, this sees the band's content alone. Publishing
-                    // the target foot and this height separately keeps the transcript's
-                    // padding stable for the whole animation; an end-following list is
-                    // asked to its new end in the same layout pass as the padding change.
+                    // Inside `bandBottom`, this sees the band's content alone. The
+                    // content height is half of the transcript's tail; the band's foot
+                    // is the other, and it is what the keyboard scroll is measured
+                    // against. A field that grows still asks an end-following list to
+                    // its new end, as before.
                     .onSizeChanged {
                         if (bandContentPx != it.height) {
                             bandContentPx = it.height
@@ -2777,6 +2787,8 @@ private fun JumpToLatestControl(
     hasCards: Boolean,
     follow: FollowTailController,
     programmatic: MutableState<Boolean>,
+    /** True while the keyboard's own scroll is still catching up with its range. */
+    keyboardScrolling: () -> Boolean = { false },
     label: String,
     bandHeightPx: Int,
     modifier: Modifier = Modifier,
@@ -2790,7 +2802,7 @@ private fun JumpToLatestControl(
             revealed = false
             return@LaunchedEffect
         }
-        snapshotFlow { listState.canScrollForward }.collectLatest { canScrollForward ->
+        snapshotFlow { listState.canScrollForward && !keyboardScrolling() }.collectLatest { canScrollForward ->
             if (!canScrollForward) {
                 revealed = false
             } else {
@@ -4386,44 +4398,47 @@ private fun Density.bandInset(
 /**
  * The composer band's foot in pixels, excluding the notice and composer content above it.
  *
- * The transcript's bottom padding and the band's float both use this one answer, so the
+ * The transcript's bottom padding and the band's foot both use this one answer, so the
  * keyboard's inset meets the gesture strip the same way in both places.
  */
 internal fun composerFootPx(imePx: Int, barsPx: Int, airPx: Int): Int =
     maxOf(imePx, barsPx) + airPx
 
 /**
- * The foot the transcript's `contentPadding` should be laid out with this frame.
+ * The foot the transcript's content padding reserves this frame.
  *
- * The layer float can only move pixels that are already inside the list's laid-out
- * viewport; it cannot reveal rows the target layout has scrolled or clipped away. So a
- * growing keyboard keeps the previous (closed) foot while the animation runs and the
- * whole old layout floats upward, committing the taller foot and its end scroll only
- * once the live inset reaches the target. A shrinking keyboard commits the smaller foot
- * immediately, since that layout holds every row and the float moves it up to the old
- * position. [committedFootPx] is null before the first measurement.
+ * The list scrolls itself through the keyboard's rise, so its viewport needs the
+ * destination's range from the first animated step: a growing keyboard raises the
+ * reserved foot to [targetFootPx] at once, and [transcriptKeyboardScrollPx] decides how
+ * far the list has actually travelled. The foot cannot drop when the target returns to
+ * rest, because the list is still scrolled up by the old range — dropping it would
+ * clamp the scroll before the return trip. It is released only once [liveFootPx]
+ * reaches [restFootPx]. [reservedFootPx] is null before the first measurement.
  */
-internal fun nextTranscriptLayoutFootPx(
-    committedFootPx: Int?,
+internal fun nextTranscriptReserveFootPx(
+    reservedFootPx: Int?,
     targetFootPx: Int,
     liveFootPx: Int,
+    restFootPx: Int,
 ): Int = when {
-    committedFootPx == null -> targetFootPx
-    targetFootPx < committedFootPx -> targetFootPx
-    targetFootPx > committedFootPx && liveFootPx >= targetFootPx -> targetFootPx
-    else -> committedFootPx
+    reservedFootPx == null -> maxOf(targetFootPx, restFootPx)
+    targetFootPx > reservedFootPx -> targetFootPx
+    liveFootPx <= restFootPx -> restFootPx
+    else -> reservedFootPx
 }
 
 /**
- * How far the transcript's recorded layer is moved while the keyboard animates.
+ * How far the transcript has to scroll to keep its tail where it was: the live
+ * keyboard foot above the resting one.
  *
- * The list is laid out at the animation's target inset, and the difference between the
- * foot it was laid out with and the foot the keyboard reports this frame is the visual
- * position the old per-frame padding update produced. Moving the layer by that difference
- * keeps the keyboard synced trajectory without remeasuring the list or its glass backdrop.
+ * This is the distance the old per-frame padding update moved, but consumed as the
+ * list's own scroll. `LazyListState.dispatchRawDelta` clamps at the list's furthest
+ * position, which is the case a layer translation could not answer: a conversation
+ * shorter than the viewport has no range to give back, so it stays put rather than
+ * being pushed off the top.
  */
-internal fun transcriptFloatOffsetPx(layoutFootPx: Int, currentFootPx: Int): Float =
-    (layoutFootPx - currentFootPx).toFloat()
+internal fun transcriptKeyboardScrollPx(liveFootPx: Int, restFootPx: Int): Int =
+    (liveFootPx - restFootPx).coerceAtLeast(0)
 
 /**
  * The air between the composer's field and whatever is below it.
