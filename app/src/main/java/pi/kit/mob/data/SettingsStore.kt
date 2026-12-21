@@ -1341,8 +1341,14 @@ class SettingsStore(context: Context) {
      */
     private fun writeSettingsSnapshot(settings: PiSettings) {
         runCatching {
-            File(appContext.filesDir, SettingsCommand.SNAPSHOT_FILE)
-                .writeText(SettingsCommand.snapshot(settings))
+            val file = File(appContext.filesDir, SettingsCommand.SNAPSHOT_FILE)
+            val wanted = SettingsCommand.snapshot(settings)
+            // Most `publish` calls carry a snapshot the file already holds (the
+            // constructor's initial applyActive is followed by the same write, and a
+            // theme or avatar change that repaints may republish equal fields). One
+            // read beats truncating and rewriting the projection on every change.
+            if (file.isFile && runCatching { file.readText() }.getOrNull() == wanted) return
+            file.writeText(wanted)
         }.onFailure { Log.w(TAG, "could not write the settings snapshot", it) }
     }
 

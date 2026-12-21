@@ -308,13 +308,18 @@ class PiHost private constructor(context: Context) {
                 // idempotent and trims its manifest as it goes, so a launch
                 // killed mid-restore finishes the job on the next one.
                 scope.launch {
+                    // Only a run with a manifest to work from can change what the
+                    // maintenance page reports. On an ordinary warm launch there is
+                    // none, and parsing dpkg's whole status for every live
+                    // conversation was work the page repeats itself when it opens.
+                    val hadRestore = env.pkgRestoreManifest.isFile
                     runCatching { installer.restorePendingPackages() }
                         .onFailure { Log.w(TAG, "Restoring the user's packages failed", it) }
                     // Whatever happened, the ledger and the restore manifest are
-                    // what the maintenance page reports; re-read them once the
+                    // what the maintenance page reports; re-read them once a restore
                     // attempt has settled. Every live conversation draws that page, so
                     // every live conversation is asked.
-                    sessions.value.forEach { it.refreshPackages() }
+                    if (hadRestore) sessions.value.forEach { it.refreshPackages() }
                 }
             }
             true

@@ -88,15 +88,16 @@ object AgentContext {
      * Writes the app's half from this build, creates the reader's half when it is
      * missing, and composes the document pi reads.
      *
-     * ## The app's half is read-only, and this is why it is rewritten every launch
+     * ## The app's half is read-only, and this is why it is reconciled every launch
      *
      * It is PiKit's document: it names the prefix, the workspace rules and the three
      * permission tiers, and it has to describe the build it ships in. Leaving it
      * editable meant a reader could produce a file that told the model the wrong tier —
      * which is a bug report about the app rather than a preference — and a generation
      * marker that kept a stale copy was the same mistake with a slower clock. So it is
-     * written every launch from [default], and the place for the reader's own rules is
-     * the second half, which nothing here ever rewrites.
+     * brought to [default] on every launch — written only when the bytes already on disk
+     * differ — and the place for the reader's own rules is the second half, which
+     * nothing here ever rewrites.
      *
      * [GENERATION] and [isStaleDefault] survive for one job: recognising the *old*
      * single-file document an install from before the split left behind, so it can be
@@ -115,7 +116,13 @@ object AgentContext {
                 if (!user.isFile) user.writeText(old)
             }
         }
-        author.writeText(default(env))
+        val wantedAuthor = default(env)
+        // Brought to this build's text every launch, but only written when it
+        // differs: rewriting the same ~5 KB on the IO thread of every launch (and
+        // again on every `prepareHome`) is a write no reader can observe.
+        if (runCatching { author.readText() }.getOrNull() != wantedAuthor) {
+            author.writeText(wantedAuthor)
+        }
         val user = userFile(env)
         if (!user.isFile) user.writeText("")
         compose(env)
@@ -143,7 +150,8 @@ object AgentContext {
                 append('\n')
             }
         }
-        file(env).writeText(body)
+        val target = file(env)
+        if (runCatching { target.readText() }.getOrNull() != body) target.writeText(body)
     }
 
     /**
