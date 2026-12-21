@@ -209,6 +209,7 @@ import pi.kit.mob.ui.chat.ChatPictureCache
 import pi.kit.mob.ui.chat.ChatStatusPill
 import pi.kit.mob.ui.chat.ChatTone
 import pi.kit.mob.ui.chat.FollowTailController
+import pi.kit.mob.ui.chat.LocalFollowTail
 import pi.kit.mob.ui.chat.NoticeCard
 import pi.kit.mob.ui.chat.PictureSource
 import pi.kit.mob.ui.chat.PictureTarget
@@ -1828,6 +1829,7 @@ private fun ChatPage(
     }
 
     FollowTranscriptEnd(listState, follow, programmatic, hasMessages = cards.isNotEmpty() && !pictureViewerUp)
+    ResumeFollowAtBottom(listState, follow, programmatic, hasMessages = cards.isNotEmpty() && !pictureViewerUp)
 
     // One scroll position belongs to one conversation.
     //
@@ -1925,7 +1927,10 @@ private fun ChatPage(
     // row scrolling under the header is what the material blurs. The header sits
     // outside the layer — a control inside it would sample its own output.
     val chatBackdrop = rememberPiBackdrop()
-    CompositionLocalProvider(LocalPiBackdrop provides chatBackdrop) {
+    CompositionLocalProvider(
+        LocalPiBackdrop provides chatBackdrop,
+        LocalFollowTail provides follow,
+    ) {
         Box(Modifier.fillMaxSize()) {
             // The transcript fills the page and the composer floats over its bottom, so the
             // conversation runs *behind* the band rather than being cut by it. That is what
@@ -6728,6 +6733,52 @@ private fun FollowTranscriptEnd(
                 listState.canScrollForward
             ) {
                 listState.requestScrollToItem(info.totalItemsCount - 1, TRANSCRIPT_END_REQUEST)
+            }
+        }
+    }
+}
+
+/** How long the list must rest at its bottom before following resumes on its own. */
+private const val FOLLOW_RESUME_MILLIS = 120L
+
+/**
+ * Resumes following when the list has come to rest at its bottom again.
+ *
+ * Tapping a disclosure pauses the follow ([FollowTailController.stop]) so the panel
+ * opens from the control rather than dragging the transcript through a scroll on
+ * every animation frame. Collapsing it back, or opening something that still fits the
+ * viewport, leaves the transcript at its bottom; after the layout has been quiet for
+ * [FOLLOW_RESUME_MILLIS] the follow is put back so the next streamed token chases the
+ * tail again. An expansion that leaves content below the fold does not qualify until
+ * the reader scrolls to the bottom or asks for it, so the panel stays where it was
+ * opened.
+ */
+@Composable
+private fun ResumeFollowAtBottom(
+    listState: LazyListState,
+    follow: FollowTailController,
+    programmatic: State<Boolean>,
+    hasMessages: Boolean,
+) {
+    LaunchedEffect(listState, follow, programmatic, hasMessages) {
+        if (!hasMessages) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val atRestAtBottom = !follow.follows && !programmatic.value &&
+                !listState.isScrollInProgress && !listState.canScrollForward
+            if (atRestAtBottom) {
+                info.totalItemsCount to info.visibleItemsInfo.sumOf { it.size }
+            } else {
+                null
+            }
+        }.collectLatest { signature ->
+            if (signature != null) {
+                delay(FOLLOW_RESUME_MILLIS)
+                if (!follow.follows && !programmatic.value &&
+                    !listState.isScrollInProgress && !listState.canScrollForward
+                ) {
+                    follow.enable()
+                }
             }
         }
     }

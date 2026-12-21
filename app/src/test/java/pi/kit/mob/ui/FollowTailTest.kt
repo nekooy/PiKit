@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import pi.kit.mob.ui.chat.FollowScrollEvent
 import pi.kit.mob.ui.chat.FollowTailState
+import pi.kit.mob.ui.chat.FollowTailController
 
 /**
  * The rule that decides whether the transcript chases a running answer.
@@ -180,5 +181,14 @@ class FollowTailTest {
         val browsing = FollowTailState(follows = false)
         val overflowed = browsing.onScroll(FollowScrollEvent(scrolling = false, atBottom = false, programmatic = false))
         assertFalse(overflowed.follows)
+    }
+
+    @Test
+    fun `a disclosure stops following until the list settles at the bottom`() {
+        val controller = FollowTailController(FollowTailState())
+        controller.stop()
+        assertFalse(controller.follows)
+        controller.enable()
+        assertTrue(controller.follows)
     }
 }

@@ -655,7 +655,9 @@ takes the same padding (§9.2).
   frame at a time before the follow's end request lands; reading it in composition
   recomposed the page and flipped the jump-to-latest control's enter/exit every frame.
   The control observes it in a `snapshotFlow` and reveals only after the tail stays out
-  of reach for 100 ms (§7.3).
+  of reach for 100 ms (§7.3). A disclosure toggle also stops the follow before it opens
+  its panel (`DisclosureRow` → `FollowTailController.stop`), because chasing the height
+  animation scrolled the list on every frame; a settled return to the bottom resumes it.
 - **A `remember` key is not a lambda.** `remember(onSelect) { … }` re-runs every
   recomposition because a call-site lambda is a new instance; key on the data and
   catch the callback with `rememberUpdatedState`.

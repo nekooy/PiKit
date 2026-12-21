@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -200,10 +201,30 @@ internal class FollowTailController(initial: FollowTailState) {
         if (!state.value.follows) state.value = FollowTailState()
     }
 
+    /**
+     * Stops following because the reader's own disclosure took over the transcript.
+     *
+     * Chasing a panel's height animation would scroll the list on every frame — the
+     * row that was tapped slides up under the header while the tail is pulled back
+     * to the bottom frame by frame. The expansion instead opens from the control
+     * that was tapped, and a settled return to the bottom resumes following again.
+     */
+    fun stop() {
+        if (state.value.follows) state.value = FollowTailState(follows = false)
+    }
+
     internal fun apply(next: FollowTailState) {
         if (next != state.value) state.value = next
     }
 }
+
+/**
+ * The transcript's follow controller, for the disclosure rows that have to pause it.
+ *
+ * Null outside the chat page, so a preview or a standalone row has no behaviour to
+ * imitate; the three disclosures are the only readers.
+ */
+internal val LocalFollowTail = staticCompositionLocalOf<FollowTailController?> { null }
 
 /**
  * Folds the list's scroll state into a [FollowTailController], once per change.
@@ -766,6 +787,7 @@ internal fun DisclosureRow(
     content: @Composable RowScope.() -> Unit,
 ) {
     val interactions = remember { MutableInteractionSource() }
+    val followTail = LocalFollowTail.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -775,7 +797,10 @@ internal fun DisclosureRow(
                 // The feedback is the inner node's; see the KDoc.
                 interactionSource = interactions,
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    followTail?.stop()
+                    onClick()
+                },
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
