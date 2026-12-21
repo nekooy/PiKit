@@ -2028,16 +2028,18 @@ private fun ChatPage(
             val density = LocalDensity.current
             // The transcript scrolls with the keyboard: its content padding is raised
             // to the keyboard's destination at the first animated step, and the list
-            // itself consumes the live rise as scroll. A layer translated instead
-            // moves rows that the list has no range to scroll — a short conversation
-            // was pushed off the top of the screen — and a translated copy is not the
-            // list's own layout (§7.1).
+            // itself is moved to keep its tail at the keyboard's edge. A layer
+            // translated instead moves rows that the list has no range to scroll — a
+            // short conversation was pushed off the top of the screen — and a
+            // translated copy is not the list's own layout (§7.1).
             val imeTarget = WindowInsets.imeAnimationTarget
             val airPx = with(density) { BAND_AIR.roundToPx() }
             var bandContentPx by remember { mutableIntStateOf(0) }
             var bandHeightPx by remember { mutableIntStateOf(0) }
             var transcriptFootPx by remember { mutableStateOf<Int?>(null) }
-            val keyboardScrollPx = remember { mutableFloatStateOf(0f) }
+            // The live rise, for the jump-to-latest gate only; the scroll itself is
+            // driven by the frame-to-frame difference below.
+            val keyboardRisePx = remember { mutableFloatStateOf(0f) }
             val bottomStack: Dp = with(density) {
                 (bandContentPx + (transcriptFootPx ?: 0)).toDp()
             }
@@ -2062,29 +2064,47 @@ private fun ChatPage(
                 )
                 if (transcriptFootPx != nextFoot) transcriptFootPx = nextFoot
             }
-            // The list scrolls itself through the keyboard's rise. `dispatchRawDelta`
-            // cannot be called from a size callback (it starts a measure pass of its own
-            // and Compose refuses measure inside measure), so the live foot is observed
-            // here and the difference not yet consumed is dispatched from this coroutine.
+            // The list scrolls itself through the keyboard's rise. Every frame reads
+            // the keyboard's live foot and takes its difference from the previous
+            // frame's foot — positive while the keyboard rises, negative while it
+            // falls — and dispatches that as scroll when the transcript is following
+            // and the reader is not dragging. `dispatchRawDelta` cannot be called from
+            // a size callback (it starts a measure pass of its own and Compose refuses
+            // measure inside measure), so the live foot is observed here.
+            //
+            // The reading the difference is taken from is updated on every frame,
+            // following or not. A counter that added only what dispatchRawDelta
+            // returned was in step only with the path it was born on: a keyboard
+            // opened mid-conversation left it at zero while the reader scrolled to
+            // the tail, so on the close it asked for the whole rise again against a
+            // list that could not move, and the released padding snapped to the end
+            // instead of following. A per-frame difference has no history to lose
+            // and no claim to recompute (§7.1).
             LaunchedEffect(listState, density, historyOpen) {
+                val keyboardScroll = TranscriptKeyboardScrollTracker()
                 snapshotFlow {
                     val barsPx = barInsets.getBottom(density)
+                    val restFoot = composerFootPx(imePx = 0, barsPx = barsPx, airPx = airPx)
                     val liveFoot = composerFootPx(
                         imePx = if (historyOpen) 0 else imeInsets.getBottom(density),
                         barsPx = barsPx,
                         airPx = airPx,
                     )
-                    transcriptKeyboardScrollPx(
+                    KeyboardScrollFrame(
                         liveFootPx = liveFoot,
-                        restFootPx = composerFootPx(imePx = 0, barsPx = barsPx, airPx = airPx),
+                        restFootPx = restFoot,
+                        following = follow.follows,
+                        scrolling = listState.isScrollInProgress,
                     )
-                }.collect { wanted ->
-                    if (follow.follows && !listState.isScrollInProgress) {
-                        val delta = wanted - keyboardScrollPx.value
-                        if (delta != 0f) {
-                            keyboardScrollPx.value += listState.dispatchRawDelta(delta)
-                        }
-                    }
+                }.collect { frame ->
+                    keyboardRisePx.value =
+                        transcriptKeyboardScrollPx(frame.liveFootPx, frame.restFootPx).toFloat()
+                    val delta = keyboardScroll.onFrame(
+                        liveFootPx = frame.liveFootPx,
+                        following = frame.following,
+                        scrolling = frame.scrolling,
+                    )
+                    if (delta != 0) listState.dispatchRawDelta(delta.toFloat())
                 }
             }
             Box(
@@ -2423,7 +2443,7 @@ private fun ChatPage(
                     // even while the list is exactly following it. The jump control asks
                     // this rather than reading a keyboard scroll as a reader shortfall;
                     // a reader who scrolls away turns `follows` off and gets it back.
-                    keyboardScrolling = { follow.follows && keyboardScrollPx.value > 0f },
+                    keyboardScrolling = { follow.follows && keyboardRisePx.value > 0f },
                     label = text.chat.jumpToLatest,
                     bandHeightPx = bandHeightPx,
                     modifier = Modifier.align(Alignment.BottomEnd),
@@ -4505,11 +4525,11 @@ internal fun composerFootPx(imePx: Int, barsPx: Int, airPx: Int): Int =
  *
  * The list scrolls itself through the keyboard's rise, so its viewport needs the
  * destination's range from the first animated step: a growing keyboard raises the
- * reserved foot to [targetFootPx] at once, and [transcriptKeyboardScrollPx] decides how
- * far the list has actually travelled. The foot cannot drop when the target returns to
- * rest, because the list is still scrolled up by the old range — dropping it would
- * clamp the scroll before the return trip. It is released only once [liveFootPx]
- * reaches [restFootPx]. [reservedFootPx] is null before the first measurement.
+ * reserved foot to [targetFootPx] at once, and the live inset is compared with the
+ * reserved one on every frame. The foot cannot drop when the target returns to rest,
+ * because the list is still scrolled up by the old range — dropping it would clamp the
+ * scroll before the return trip. It is released only once [liveFootPx] reaches
+ * [restFootPx]. [reservedFootPx] is null before the first measurement.
  */
 internal fun nextTranscriptReserveFootPx(
     reservedFootPx: Int?,
@@ -4524,17 +4544,54 @@ internal fun nextTranscriptReserveFootPx(
 }
 
 /**
- * How far the transcript has to scroll to keep its tail where it was: the live
- * keyboard foot above the resting one.
+ * The live keyboard rise above the resting foot.
  *
- * This is the distance the old per-frame padding update moved, but consumed as the
- * list's own scroll. `LazyListState.dispatchRawDelta` clamps at the list's furthest
- * position, which is the case a layer translation could not answer: a conversation
- * shorter than the viewport has no range to give back, so it stays put rather than
- * being pushed off the top.
+ * Used only as the "keyboard is in motion" reading for the jump-to-latest gate:
+ * `follow.follows && rise > 0`, because the raised range leaves `canScrollForward`
+ * true on a list that is exactly following it. The scroll itself is driven by
+ * [TranscriptKeyboardScrollTracker]'s frame-to-frame foot differences.
  */
 internal fun transcriptKeyboardScrollPx(liveFootPx: Int, restFootPx: Int): Int =
     (liveFootPx - restFootPx).coerceAtLeast(0)
+
+/**
+ * One frame's reading of the transcript's keyboard scroll.
+ *
+ * [liveFootPx] is the keyboard's present edge, [restFootPx] its resting edge;
+ * [following] and [scrolling] are read in the same snapshot so the frame is one
+ * consistent reading rather than three separate callbacks.
+ */
+private data class KeyboardScrollFrame(
+    val liveFootPx: Int,
+    val restFootPx: Int,
+    val following: Boolean,
+    val scrolling: Boolean,
+)
+
+/**
+ * Turns one frame's live keyboard foot into the scroll delta for the transcript.
+ *
+ * Every reading is stored whether the transcript is following or not, and the delta
+ * is the difference between two consecutive readings of the same value. There is no
+ * total to get out of step with the path: a keyboard opened mid-conversation leaves
+ * its reading here like any other, and a reader who scrolls to the tail under an open
+ * keyboard simply finds the next difference is the small step down that closes it.
+ *
+ * Returns zero while not following or while a reader's own scroll is in progress.
+ * Positive while the keyboard rises (content moves up with it), negative while it
+ * falls. The caller feeds the result to `LazyListState.dispatchRawDelta`, which
+ * clamps at the list's own bounds.
+ */
+internal class TranscriptKeyboardScrollTracker {
+    private var previousLiveFootPx: Int? = null
+
+    fun onFrame(liveFootPx: Int, following: Boolean, scrolling: Boolean): Int {
+        val previous = previousLiveFootPx
+        previousLiveFootPx = liveFootPx
+        if (previous == null || !following || scrolling) return 0
+        return liveFootPx - previous
+    }
+}
 
 /**
  * Dismisses the keyboard on the first scroll delta of the reader's own drag.
