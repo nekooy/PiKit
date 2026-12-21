@@ -2706,12 +2706,26 @@ internal fun renderInline(
     style: InlineStyle,
     method: ((body: String, source: String) -> InlineTextContent?)? = null,
     definitions: Map<String, String> = emptyMap(),
+): MathInline = renderInline(tokenizeInline(text, definitions), style, method)
+
+/**
+ * The same render over tokens the caller already holds.
+ *
+ * [rememberMathInline] has to ask "does this fragment contain mathematics at all?"
+ * before it is willing to reserve placeholders; the check and the render are two
+ * readings of one tokenisation, so the tokeniser runs once per source and both
+ * branches (and every later recomposition) reuse the list.
+ */
+internal fun renderInline(
+    tokens: List<InlineToken>,
+    style: InlineStyle,
+    method: ((body: String, source: String) -> InlineTextContent?)? = null,
 ): MathInline {
     val content = LinkedHashMap<String, InlineTextContent>()
     var inline = 0
     val builder = buildAnnotatedString {
         drawTokens(
-            tokenizeInline(text, definitions),
+            tokens,
             style,
             content,
             method,
@@ -2828,7 +2842,10 @@ internal fun unescapeMath(source: String): String = (when {
  * pipeline and prose in the other.
  */
 internal fun containsInlineMath(source: String): Boolean =
-    tokenizeInline(source).any { it.containsMath() }
+    containsInlineMath(tokenizeInline(source))
+
+internal fun containsInlineMath(tokens: List<InlineToken>): Boolean =
+    tokens.any { it.containsMath() }
 
 private fun InlineToken.containsMath(): Boolean = when (this) {
     is InlineToken.Math -> true

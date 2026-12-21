@@ -245,8 +245,13 @@ internal fun rememberMathInline(
      */
     display: Boolean = false,
 ): MathInline {
-    if (!containsInlineMath(source)) {
-        return remember(source, inline, textStyle) { renderInline(source, inline) }
+    // One tokenisation per source, reused by the "does it hold a formula" question
+    // and by whichever render branch runs. The check used to re-tokenise the whole
+    // fragment on every recomposition — every block of a streaming reply paid it.
+    val tokens = remember(source) { tokenizeInline(source) }
+    val hasMath = remember(tokens) { containsInlineMath(tokens) }
+    if (!hasMath) {
+        return remember(tokens, inline, textStyle) { renderInline(tokens, inline) }
     }
 
     // Remembered inside the branch so that a paragraph with no formula in it never
@@ -270,7 +275,7 @@ internal fun rememberMathInline(
 
     return remember(source, inline, textStyle, spec, cached, density, metrics, lineWidth) {
         renderInline(
-            text = source,
+            tokens = tokens,
             style = inline,
             // The formula is taken from the cache when it is there and asked for when it is not,
             // and a miss returns null so the block draws the formula's own source. That is the
