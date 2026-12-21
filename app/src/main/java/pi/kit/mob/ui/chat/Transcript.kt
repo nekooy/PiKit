@@ -78,6 +78,7 @@ import pi.kit.mob.ui.clipEntryFor
 import pi.kit.mob.ui.components.CopyButton
 import pi.kit.mob.ui.kit.PiTone
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -1034,10 +1035,23 @@ internal fun ReasoningBlock(
     // only work needed is a scroll. A reader who has taken the scroll with a finger
     // keeps their place — the same division the transcript's own follow rule makes —
     // so a drag in progress is let through and the next completed layout resumes.
+    //
+    // The travel is a slide rather than a snap. `scrollTo(max)` replaced the position
+    // on the frame a token landed, so every token moved the panel by a line or more
+    // in one frame: a staircase that read as a stutter. `animateScrollTo` travels
+    // the same distance on the critically damped spring the streamed answer's own
+    // `animateContentSize` uses; `collectLatest` abandons the travel in flight for
+    // the next target, so a burst of tokens is one continuous slide to the newest
+    // line rather than a queue of animations.
     LaunchedEffect(follow, scroll) {
         if (!follow) return@LaunchedEffect
-        snapshotFlow { scroll.maxValue }.collect { max ->
-            if (max > 0 && !scroll.isScrollInProgress) scroll.scrollTo(max)
+        snapshotFlow { scroll.maxValue }.collectLatest { max ->
+            if (max > 0 && !scroll.isScrollInProgress) {
+                scroll.animateScrollTo(
+                    value = max,
+                    animationSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
+                )
+            }
         }
     }
     Surface(
