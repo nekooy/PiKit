@@ -110,7 +110,10 @@ reads the mode once at the spawn, so `openNew` applies the mode before launching
 than converting afterwards. The mode of the conversation that was on screen, and its
 process, are untouched — which is what makes the control safe to tap. The history list
 behind the switch follows the *new* conversation's mode, so the same tap also changes
-which side's history the drawer is showing.
+which side's history the drawer is showing. The draft the reader had typed travels to
+the new conversation with them, as it does through the bar's add mark and `/new`
+(§7.1): switching mode after typing is a correction of the conversation, not a reason
+to lose the sentence.
 
 `restoreTarget` still names the same file after a conversion, so the fresh child rebinds
 to it and the transcript and model history are unchanged. Switching an empty conversation

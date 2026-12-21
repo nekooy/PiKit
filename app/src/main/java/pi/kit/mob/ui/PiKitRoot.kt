@@ -548,6 +548,7 @@ private fun RootContent(
                     host = host,
                     session = session,
                     composer = composer,
+                    composers = composers,
                     drawer = drawer,
                     rootScope = scope,
                     historyListState = historyListState,
@@ -664,6 +665,8 @@ private fun ChatTab(
     host: PiHost,
     session: PiAgentSession,
     composer: ChatComposerState,
+    /** Every conversation's composer, keyed by its session — see [ChatComposerState]. */
+    composers: MutableMap<PiAgentSession, ChatComposerState>,
     /**
      * The drawer's motion, owned by [RootContent] so it survives `key(session)`.
      *
@@ -781,7 +784,7 @@ private fun ChatTab(
      * drawer lists **one mode's** history (§17): a conversation made on the other side
      * would open onto a list it is not in.
      */
-    val openNew: (AgentMode) -> Boolean = remember(host, rootScope) {
+    val openNew: (AgentMode) -> Boolean = remember(host, rootScope, composer, composers) {
         { wanted ->
             openedPath = null
             // A new conversation's mode is decided **before** its process exists:
@@ -794,6 +797,11 @@ private fun ChatTab(
                 toasts?.show(text.sessions.poolFull(PiHost.MAX_ANSWERING))
                 false
             } else {
+                // A new conversation is also how the reader leaves the wrong mode:
+                // the drawer's switch and the bar's add mark both start one. The
+                // draft they had typed is the message they were about to send, so
+                // the newborn conversation takes it over rather than opening blank.
+                composers.getOrPut(opened) { ChatComposerState() }.takeDraftFrom(composer)
                 rootScope.launch { opened.startAgent() }
                 true
             }

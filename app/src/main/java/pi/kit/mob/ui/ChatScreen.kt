@@ -377,6 +377,26 @@ internal class ChatComposerState {
      * conversation back at its end on every return.
      */
     val transcriptPlaced = mutableStateOf(false)
+
+    /**
+     * Takes over the draft of the conversation the reader just left for this newborn
+     * one.
+     *
+     * The bar's add mark, `/new` and the drawer's mode switch all make a conversation
+     * because the reader realised this one is the wrong place for the sentence they
+     * have already typed. The words, the attachments and the notice are one draft and
+     * move with them; the transcript's scroll state and its placement flag are facts
+     * about the old transcript and are not part of it. The old conversation does not
+     * keep a copy — a draft has one owner, the conversation the reader is in.
+     */
+    fun takeDraftFrom(source: ChatComposerState) {
+        input = source.input
+        attachments = source.attachments
+        notice = source.notice
+        source.input = ""
+        source.attachments = emptyList()
+        source.notice = null
+    }
 }
 
 /** Refused above this size; pi would take it, but the JSONL line becomes absurd. */
