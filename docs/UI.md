@@ -650,6 +650,12 @@ takes the same padding (§9.2).
   composer band's published height feeds the transcript's `contentPadding`, so a
   keyboard animation re-measures the list per inset step; §7.1 records why that publish
   point cannot move (moving it inside `bandBottom` under-counted by 95 px).
+- **A visibility driven by a scroll flag is not a composition input either.** While a
+  followed transcript animates a disclosure's height, `canScrollForward` is true for a
+  frame at a time before the follow's end request lands; reading it in composition
+  recomposed the page and flipped the jump-to-latest control's enter/exit every frame.
+  The control observes it in a `snapshotFlow` and reveals only after the tail stays out
+  of reach for 100 ms (§7.3).
 - **A `remember` key is not a lambda.** `remember(onSelect) { … }` re-runs every
   recomposition because a call-site lambda is a new instance; key on the data and
   catch the callback with `rememberUpdatedState`.

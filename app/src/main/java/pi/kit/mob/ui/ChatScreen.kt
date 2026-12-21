@@ -173,6 +173,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import pi.kit.mob.R
@@ -1732,7 +1733,6 @@ private fun ChatPage(
      */
     overlay: @Composable () -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
     val appContext = LocalContext.current
     val focusManager = LocalFocusManager.current
     val toasts = LocalPiToast.current
@@ -2294,99 +2294,18 @@ private fun ChatPage(
                     // and the jump-to-latest button below is the one control over it.
                 }
 
-                // The control appears whenever the end of the transcript is not on
-                // screen — the position decides, and nothing else.
-                //
-                // It used to require `!follow.follows` as well, which hid it exactly
-                // when the reader needed it: the follow rule can be on while the
-                // viewport is still short of the tail — a follow that landed short, an
-                // answer that grew after the last snap, an interrupted animation — and
-                // the button vanished with no way back to the bottom. `canScrollForward`
-                // is the honest test of "not at the bottom": it is false precisely when
-                // the viewport shows the end of the content.
-                //
-                // Reading it here is what a scroll gesture writes to and nothing else
-                // does, so this recomposes only at the two ends of the range rather
-                // than once per frame.
-                //
-                // **Gated on the list existing**, and that is not a formality.
-                // `canScrollForward` is a reading of the last *measurement* of a
-                // `LazyColumn`, and the transcript does not draw one over an empty
-                // conversation — so the value freezes at whatever the previous
-                // conversation left behind. That is the report "点了新建对话，回到底部的
-                // 按钮不会消失，点击也没反应": an empty conversation inherited a
-                // scrollable position from the long one before it, and the control was
-                // both visible and pointed at a list that was not composed. Nothing is
-                // scrollable about nothing, so there is nothing for the control to be.
-                AnimatedVisibility(
-                    visible = cards.isNotEmpty() && listState.canScrollForward,
+                // The button owns its scroll-state read and reveal debounce; see
+                // [JumpToLatestControl] for why the page must not read the flag itself.
+                JumpToLatestControl(
+                    listState = listState,
+                    itemCount = cards.size,
+                    hasCards = cards.isNotEmpty(),
+                    follow = follow,
+                    programmatic = programmatic,
+                    label = text.chat.jumpToLatest,
+                    bandHeightPx = bandHeightPx,
                     modifier = Modifier.align(Alignment.BottomEnd),
-                    enter = fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)) +
-                        scaleIn(
-                            initialScale = 0.8f,
-                            animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
-                        ),
-                    exit = fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)) +
-                        scaleOut(
-                            targetScale = 0.88f,
-                            animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f),
-                        ),
-                    label = "jumpToLatest",
-                ) {
-                    val jumpBottom = with(LocalDensity.current) { bandHeightPx.toDp() }
-                    GlassIconButton(
-                        onClick = {
-                            // The flag is raised *before* the follow flips, so the
-                            // effect above cannot slip a snap in between: on the
-                            // composition that follows this write the follow is on and
-                            // this is already true, and the effect stands aside for the
-                            // animation that is about to run.
-                            programmatic.value = true
-                            follow.enable()
-                            scope.launch {
-                                try {
-                                    listState.scrollToEnd(itemCount = cards.size, animate = true)
-                                } finally {
-                                    programmatic.value = false
-                                }
-                            }
-                        },
-                        backdrop = LocalPiBackdrop.current,
-                        material = PiGlass.material(),
-                        size = 40.dp,
-                        // No shadow: the 40dp disc is a glass button over the transcript,
-                        // and the bar's 64-unit shadow would halo it.
-                        shadow = null,
-                        modifier = Modifier
-                            // Clear of the transcript's own gutter, and of the scrollbar
-                            // the platform draws in the last few dp of the window: the
-                            // button is drawn over the list, so it has to sit inside the
-                            // list's content margin rather than on the edge itself.
-                            //
-                            // Inside the list's own box, which the composer's band no
-                            // longer overlaps: the 10dp is the gutter's own figure and
-                            // not a clearance from a floating panel.
-                            .padding(end = 10.dp, bottom = 10.dp + jumpBottom),
-                    ) {
-                        Icon(
-                            // An arrow, not the chevron the disclosure controls use:
-                            // this button scrolls the list, it does not open anything,
-                            // and the two figures sat within a screen of each other on
-                            // the same page. See `ic_arrow_down.xml`.
-                            painter = painterResource(R.drawable.ic_arrow_down),
-                            contentDescription = text.chat.jumpToLatest,
-                            // 20dp, matching the send/stop glyphs in the composer.
-                            modifier = Modifier.size(20.dp),
-                            // Normal ink rather than `onSecondaryContainer`: the disc's
-                            // own content colour is #A9A9A9 on #EEEEEE in the light
-                            // scheme and #7C7C7C on #434343 in the dark one — a glyph
-                            // drawn below the 3:1 floor on both, which is what made the
-                            // control look disabled while it was the only way back to
-                            // the end of the conversation.
-                            tint = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
+                )
             }
 
             // The notices and the composer, floating over the transcript's last stretch.
@@ -2789,6 +2708,148 @@ private fun ChatPage(
         }
 
         overlay()
+    }
+}
+
+/**
+ * How long the end may stay off screen before the jump-to-latest control is offered.
+ *
+ * Longer than the frame on which a follow request lands, so a growing answer or an
+ * expanding disclosure never flashes the control while the follow is still chasing.
+ */
+private const val JUMP_TO_LATEST_REVEAL_MILLIS = 100L
+
+/**
+ * The jump-to-latest control, in a composition scope of its own.
+ *
+ * The control appears whenever the end of the transcript is not on screen — the
+ * position decides, and nothing else. It used to require `!follow.follows` as well,
+ * which hid it exactly when the reader needed it: the follow rule can be on while the
+ * viewport is still short of the tail — a follow that landed short, an answer that grew
+ * after the last snap, an interrupted animation — and the button vanished with no way
+ * back to the bottom. `canScrollForward` is the honest test of "not at the bottom": it
+ * is false precisely when the viewport shows the end of the content.
+ *
+ * **Gated on the list existing**, and that is not a formality. `canScrollForward` is a
+ * reading of the last *measurement* of a `LazyColumn`, and the transcript does not draw
+ * one over an empty conversation — so the value freezes at whatever the previous
+ * conversation left behind. That is the report "点了新建对话，回到底部的按钮不会消失，
+ * 点击也没反应": an empty conversation inherited a scrollable position from the long one
+ * before it, and the control was both visible and pointed at a list that was not
+ * composed. Nothing is scrollable about nothing, so there is nothing for the control to
+ * be.
+ *
+ * **A chase lag is not the reader leaving the tail.** It observes
+ * [LazyListState.canScrollForward] in a `snapshotFlow` rather than reading it in
+ * composition, and offers the control only after the flag has stayed true for
+ * [JUMP_TO_LATEST_REVEAL_MILLIS]. While the transcript follows its tail, a height
+ * animation — opening reasoning, a tool panel or a turn's steps — grows the content
+ * before the follow's end request lands, so `canScrollForward` is true for a frame at a
+ * time throughout the animation. Read straight in composition and fed to
+ * `AnimatedVisibility`, that flag recomposed the page and flipped the control's
+ * enter/exit on every animation frame: at 10× slow motion, opening a 570-character
+ * reasoning block while following measured 2.86 `Compose:recompose` scopes per frame
+ * against 1.00 with the follow off. The debounce keeps a chase from flashing the
+ * control, while a tail that stays out of reach — a stalled follow, an interrupted
+ * animation, a reader who scrolled away — still offers it.
+ */
+@Composable
+private fun JumpToLatestControl(
+    listState: LazyListState,
+    itemCount: Int,
+    hasCards: Boolean,
+    follow: FollowTailController,
+    programmatic: MutableState<Boolean>,
+    label: String,
+    bandHeightPx: Int,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var revealed by remember { mutableStateOf(false) }
+    // `collectLatest` cancels the pending reveal on the frame the flag drops back to
+    // false, which is what makes a one-frame chase lag invisible here.
+    LaunchedEffect(listState, hasCards) {
+        if (!hasCards) {
+            revealed = false
+            return@LaunchedEffect
+        }
+        snapshotFlow { listState.canScrollForward }.collectLatest { canScrollForward ->
+            if (!canScrollForward) {
+                revealed = false
+            } else {
+                delay(JUMP_TO_LATEST_REVEAL_MILLIS)
+                revealed = true
+            }
+        }
+    }
+    AnimatedVisibility(
+        visible = hasCards && revealed,
+        modifier = modifier,
+        enter = fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)) +
+            scaleIn(
+                initialScale = 0.8f,
+                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+            ),
+        exit = fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f)) +
+            scaleOut(
+                targetScale = 0.88f,
+                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.16f),
+            ),
+        label = "jumpToLatest",
+    ) {
+        val jumpBottom = with(LocalDensity.current) { bandHeightPx.toDp() }
+        GlassIconButton(
+            onClick = {
+                // The flag is raised *before* the follow flips, so the
+                // follow effect cannot slip a snap in between: on the
+                // composition that follows this write the follow is on and
+                // this is already true, and the effect stands aside for the
+                // animation that is about to run.
+                programmatic.value = true
+                follow.enable()
+                scope.launch {
+                    try {
+                        listState.scrollToEnd(itemCount = itemCount, animate = true)
+                    } finally {
+                        programmatic.value = false
+                    }
+                }
+            },
+            backdrop = LocalPiBackdrop.current,
+            material = PiGlass.material(),
+            size = 40.dp,
+            // No shadow: the 40dp disc is a glass button over the transcript,
+            // and the bar's 64-unit shadow would halo it.
+            shadow = null,
+            modifier = Modifier
+                // Clear of the transcript's own gutter, and of the scrollbar
+                // the platform draws in the last few dp of the window: the
+                // button is drawn over the list, so it has to sit inside the
+                // list's content margin rather than on the edge itself.
+                //
+                // Inside the list's own box, which the composer's band no
+                // longer overlaps: the 10dp is the gutter's own figure and
+                // not a clearance from a floating panel.
+                .padding(end = 10.dp, bottom = 10.dp + jumpBottom),
+        ) {
+            Icon(
+                // An arrow, not the chevron the disclosure controls use:
+                // this button scrolls the list, it does not open anything,
+                // and the two figures sat within a screen of each other on
+                // the same page. See `ic_arrow_down.xml`.
+                painter = painterResource(R.drawable.ic_arrow_down),
+                contentDescription = label,
+                // 20dp, matching the send/stop glyphs in the composer.
+                modifier = Modifier.size(20.dp),
+                // Normal ink rather than `onSecondaryContainer`: the disc's
+                // own content colour is #A9A9A9 on #EEEEEE in the light
+                // scheme and #7C7C7C on #434343 in the dark one — a glyph
+                // drawn below the 3:1 floor on both, which is what made the
+                // control look disabled while it was the only way back to
+                // the end of the conversation.
+                tint = MiuixTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 
