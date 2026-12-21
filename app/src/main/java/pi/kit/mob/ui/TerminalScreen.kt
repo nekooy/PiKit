@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.computedStateOf
@@ -86,6 +87,7 @@ import pi.kit.mob.pi.PiAgentSession
 import pi.kit.mob.terminal.TerminalSessionManager
 import pi.kit.mob.ui.kit.DarkNavigationBar
 import pi.kit.mob.ui.kit.LocalPiBarBottom
+import pi.kit.mob.ui.kit.LocalPiBackdrop
 import pi.kit.mob.ui.kit.LocalPiHaptics
 import pi.kit.mob.ui.kit.LocalPiNavigationInset
 import pi.kit.mob.ui.kit.PiCorner
@@ -100,6 +102,7 @@ import pi.kit.mob.ui.kit.piFieldHeightForPlaceholder
 import pi.kit.mob.ui.kit.piGlassMenuAnchor
 import pi.kit.mob.ui.kit.piGlassMenuAnchorContent
 import pi.kit.mob.ui.kit.piSheetBottomInset
+import pi.kit.mob.ui.kit.rememberPiBackdrop
 import pi.kit.mob.ui.kit.rememberPiGlassMenuAnchor
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -110,6 +113,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
@@ -221,6 +225,17 @@ fun TerminalScreen(session: PiAgentSession,
     // The stack button is the roster's anchor: the panel's end edge is the button's, and
     // the panel is drawn by the page's popup host rather than inside this action row.
     val sessionsAnchor = rememberPiGlassMenuAnchor()
+    // The send-text sheet is a window of this page and lives in its `overlay` slot, so
+    // the field and the flag that raises it belong to the page rather than to the key
+    // bar that opens it.
+    var sendingText by remember { mutableStateOf(false) }
+    val sendTextDraft = remember { TextFieldState() }
+    // The page backdrop at the sheet's place is the terminal's black body: the light
+    // dialog material over it measures rgb(150) — a grey slab, where every other page's
+    // sheet is about rgb(228). The sheet therefore samples a surface-only recording of
+    // its own, the same ground the files toolbar records for its sort button: one
+    // `rememberPiBackdrop()` box that draws the page's surface and nothing else.
+    val sendTextGround = rememberPiBackdrop()
     // TerminalView asks the client for the modifier latches on every key event. The bar
     // no longer carries `CTRL`/`ALT`, so both are false — the fields stay because the view
     // client reads them unconditionally.
@@ -383,6 +398,71 @@ fun TerminalScreen(session: PiAgentSession,
                     onPicked = { sessionsMenuOpen = false },
                 )
             }
+
+            // The text that goes in whole. A sheet rather than a dialog: the field is the
+            // point, it wants the height, and the keyboard will be over the bottom of the
+            // screen anyway. It is composed here, in the page's overlay slot, so the
+            // window belongs to the page rather than to the key bar it is opened from.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (sendTextGround != null) Modifier.layerBackdrop(sendTextGround) else Modifier),
+            ) {
+                CompositionLocalProvider(LocalPiBackdrop provides sendTextGround) {
+                    PiSheet(
+                        show = sendingText,
+                        title = t.terminal.keysMessage,
+                        onDismiss = { sendingText = false },
+                    ) {
+                        GlassTextField(
+                            state = sendTextDraft,
+                            label = t.terminal.keysMessageLabel,
+                            useLabelAsPlaceholder = true,
+                            cornerRadius = PiCorner.radius,
+                            textStyle = MiuixTheme.textStyles.body2.copy(fontFamily = FontFamily.Monospace),
+                            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
+                            colors = GlassTextFieldDefaults.textFieldColors(
+                                borderColor = Color.Transparent,
+                            ),
+                            cursorBrush = piFieldCursor(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .piFieldHeightForPlaceholder(),
+                        )
+                        Button(
+                            cornerRadius = PiCorner.radius,
+                            onClick = {
+                                // Exactly what was typed, and nothing else: the sheet is a way to
+                                // get a long or multi-line string into the terminal's line, not a
+                                // way to run it. The reader presses Return where they want one —
+                                // in the text, or on the keyboard — and a `git commit -m` message
+                                // is the case that made the difference visible: appending a
+                                // return ran it before it could be reviewed or completed.
+                                selected?.write(sendTextDraft.text.toString())
+                                sendingText = false
+                                sendTextDraft.setTextAndPlaceCursorAtEnd("")
+                            },
+                            enabled = sendTextDraft.text.isNotEmpty(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                // The sheet's own edge is the window's, so the send button clears
+                                // the gesture strip itself (docs/UI.md, *Dialogs, sheets*). With
+                                // the keyboard up the sheet's own ime padding already lifts it.
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = piSheetBottomInset()),
+                            // A secondary button on the sheet's glass body.
+                            colors = ButtonDefaults.buttonColors(
+                                color = PiTone.control(),
+                                disabledColor = PiTone.control(),
+                                contentColor = MiuixTheme.colorScheme.onSurface,
+                                disabledContentColor = PiTone.disabledControlInk(),
+                            ),
+                        ) {
+                            Text(text = t.terminal.keysMessageSend)
+                        }
+                    }
+                }
+            }
         },
     ) { padding ->
         // The app's own keyboard is a panel of keys, so back closes it rather than the
@@ -532,6 +612,10 @@ fun TerminalScreen(session: PiAgentSession,
                     if (on) showIme(false)
                 },
                 onSend = { sequence -> selected?.write(sequence) },
+                onSendText = {
+                    sendTextDraft.setTextAndPlaceCursorAtEnd("")
+                    sendingText = true
+                },
                 // Through the view rather than through Compose: the IME is attached
                 // to the terminal's own input connection, so `LocalSoftware
                 // KeyboardController` (which speaks for a Compose text field) would
@@ -860,11 +944,10 @@ private fun ExtraKeysRow(
     keyboardPanel: Boolean,
     onToggleAutoScroll: () -> Unit,
     onSend: (String) -> Unit,
+    onSendText: () -> Unit,
     onToggleKeyboardPanel: (Boolean) -> Unit,
     onToggleKeyboard: (Boolean) -> Unit,
 ) {
-    var sending by remember { mutableStateOf(false) }
-    val draft = remember { TextFieldState() }
     // Read from the window rather than remembered, so it stays right when the keyboard is
     // raised by tapping the terminal instead of by a button. The raw inset changes on every
     // frame of the keyboard animation, so it is clamped to the boolean that actually matters
@@ -1052,8 +1135,7 @@ private fun ExtraKeysRow(
             ) {
                 // The sheet is the answer: this raises a window rather than sending a
                 // byte, so it is navigation and stays silent.
-                draft.setTextAndPlaceCursorAtEnd("")
-                sending = true
+                onSendText()
             }
             BarAction(
                 painter = painterResource(R.drawable.ic_laptop),
@@ -1090,60 +1172,6 @@ private fun ExtraKeysRow(
         }
     }
 
-    // The text that goes in whole. A sheet rather than a dialog: the field is the point,
-    // it wants the height, and the keyboard will be over the bottom of the screen anyway.
-    PiSheet(
-        show = sending,
-        title = text.terminal.keysMessage,
-        onDismiss = { sending = false },
-    ) {
-        GlassTextField(
-            state = draft,
-            label = text.terminal.keysMessageLabel,
-            useLabelAsPlaceholder = true,
-            cornerRadius = PiCorner.radius,
-            textStyle = MiuixTheme.textStyles.body2.copy(fontFamily = FontFamily.Monospace),
-            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
-            colors = GlassTextFieldDefaults.textFieldColors(
-                borderColor = Color.Transparent,
-            ),
-            cursorBrush = piFieldCursor(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .piFieldHeightForPlaceholder(),
-        )
-        Button(
-            cornerRadius = PiCorner.radius,
-            onClick = {
-                // Exactly what was typed, and nothing else: the sheet is a way to get a
-                // long or multi-line string into the terminal's line, not a way to run it.
-                // The reader presses Return where they want one — in the text, or on the
-                // keyboard — and a `git commit -m` message is the case that made the
-                // difference visible: appending a return ran it before it could be
-                // reviewed or completed.
-                onSend(draft.text.toString())
-                sending = false
-                draft.setTextAndPlaceCursorAtEnd("")
-            },
-            enabled = draft.text.isNotEmpty(),
-            modifier = Modifier
-                .fillMaxWidth()
-                // The sheet's own edge is the window's, so the send button clears the
-                // gesture strip itself (docs/UI.md, *Dialogs, sheets*). With the keyboard
-                // up the sheet's own ime padding already lifts it.
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = piSheetBottomInset()),
-            // A secondary button on the sheet's glass body.
-            colors = ButtonDefaults.buttonColors(
-                color = PiTone.control(),
-                disabledColor = PiTone.control(),
-                contentColor = MiuixTheme.colorScheme.onSurface,
-                disabledContentColor = PiTone.disabledControlInk(),
-            ),
-        ) {
-            Text(text = text.terminal.keysMessageSend)
-        }
-    }
 }
 
 /**
