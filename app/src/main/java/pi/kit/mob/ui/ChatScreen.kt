@@ -1938,29 +1938,36 @@ private fun ChatPage(
             // instead of at the top of the chip row, which is where the band's own edge used
             // to fall.
             val density = LocalDensity.current
-            // The transcript's content padding is driven by the inset the keyboard is
-            // heading for, so it changes once per open or close instead of on every
-            // animated inset step. The layer float below restores the keyboard-synced
-            // trajectory without remeasuring the list or its backdrop (§7.1).
+            // The transcript is laid out at the closed foot while the keyboard opens,
+            // floating its full previous layout upward until the animation reaches the
+            // target, and only then does it commit the taller padding and its end scroll
+            // in one frame. Laying it out at the target foot immediately and floating it
+            // back down clipped the rows above the target viewport: the layer showed
+            // only the answer tail sliding inside a blank page (§7.1).
             val imeTarget = WindowInsets.imeAnimationTarget
             val airPx = with(density) { BAND_AIR.roundToPx() }
             var bandContentPx by remember { mutableIntStateOf(0) }
             var bandHeightPx by remember { mutableIntStateOf(0) }
             var transcriptFootPx by remember { mutableStateOf<Int?>(null) }
-            var layoutFootPx by remember { mutableStateOf<Int?>(null) }
             val bottomStack: Dp = with(density) {
                 (bandContentPx + (transcriptFootPx ?: 0)).toDp()
             }
-            SideEffect {
-                if (transcriptFootPx != null && layoutFootPx != transcriptFootPx) {
-                    layoutFootPx = transcriptFootPx
-                }
-            }
             val syncTranscriptFoot: () -> Unit = {
-                val nextFoot = composerFootPx(
+                val barsPx = barInsets.getBottom(density)
+                val targetFoot = composerFootPx(
                     imePx = if (historyOpen) 0 else imeTarget.getBottom(density),
-                    barsPx = barInsets.getBottom(density),
+                    barsPx = barsPx,
                     airPx = airPx,
+                )
+                val liveFoot = composerFootPx(
+                    imePx = if (historyOpen) 0 else imeInsets.getBottom(density),
+                    barsPx = barsPx,
+                    airPx = airPx,
+                )
+                val nextFoot = nextTranscriptLayoutFootPx(
+                    committedFootPx = transcriptFootPx,
+                    targetFootPx = targetFoot,
+                    liveFootPx = liveFoot,
                 )
                 if (transcriptFootPx != nextFoot) {
                     transcriptFootPx = nextFoot
@@ -2021,7 +2028,14 @@ private fun ChatPage(
                         // Inside the backdrop recording, so the glass samples a stationary
                         // coordinate space while the recorded transcript floats over it.
                         .graphicsLayer {
-                            val applied = layoutFootPx ?: return@graphicsLayer
+                            val applied = transcriptFootPx ?: return@graphicsLayer
+                            // A transcript that is not following stays where it was read;
+                            // the padding commit at the end of the animation keeps its
+                            // first visible item anchored without moving it.
+                            if (!follow.follows) {
+                                translationY = 0f
+                                return@graphicsLayer
+                            }
                             val currentFoot = composerFootPx(
                                 imePx = if (historyOpen) 0 else imeInsets.getBottom(this),
                                 barsPx = barInsets.getBottom(this),
@@ -4381,6 +4395,28 @@ private fun Density.bandInset(
  */
 internal fun composerFootPx(imePx: Int, barsPx: Int, airPx: Int): Int =
     maxOf(imePx, barsPx) + airPx
+
+/**
+ * The foot the transcript's `contentPadding` should be laid out with this frame.
+ *
+ * The layer float can only move pixels that are already inside the list's laid-out
+ * viewport; it cannot reveal rows the target layout has scrolled or clipped away. So a
+ * growing keyboard keeps the previous (closed) foot while the animation runs and the
+ * whole old layout floats upward, committing the taller foot and its end scroll only
+ * once the live inset reaches the target. A shrinking keyboard commits the smaller foot
+ * immediately, since that layout holds every row and the float moves it up to the old
+ * position. [committedFootPx] is null before the first measurement.
+ */
+internal fun nextTranscriptLayoutFootPx(
+    committedFootPx: Int?,
+    targetFootPx: Int,
+    liveFootPx: Int,
+): Int = when {
+    committedFootPx == null -> targetFootPx
+    targetFootPx < committedFootPx -> targetFootPx
+    targetFootPx > committedFootPx && liveFootPx >= targetFootPx -> targetFootPx
+    else -> committedFootPx
+}
 
 /**
  * How far the transcript's recorded layer is moved while the keyboard animates.
