@@ -1449,17 +1449,21 @@ private fun chatGroups(
     if (sessions.isEmpty()) return emptyList()
     val day = 86_400_000L
     val today = startOfDay(now)
+    // One calendar and one formatter for the whole bucket pass: it runs on every
+    // keystroke in the drawer's search field, once per session, and the old body
+    // built a Calendar per session and a SimpleDateFormat per month row.
+    val calendar = Calendar.getInstance()
+    val monthFormat = SimpleDateFormat("LLLL yyyy", Locale.getDefault())
     val groups = LinkedHashMap<String, Pair<String, MutableList<PiAgentSession.SessionSummary>>>()
     for (session in sessions) {
-        val diff = ((today - startOfDay(session.modifiedAt)).coerceAtLeast(0) / day).toInt()
+        val diff = ((today - startOfDay(session.modifiedAt, calendar)).coerceAtLeast(0) / day).toInt()
         val heading = when {
             diff == 0 -> "chat-today" to labels.today
             diff == 1 -> "chat-yesterday" to labels.yesterday
             diff < 7 -> "chat-week" to labels.week
             diff < 30 -> "chat-month" to labels.month
             else -> {
-                val month = SimpleDateFormat("LLLL yyyy", Locale.getDefault())
-                    .format(Date(session.modifiedAt))
+                val month = monthFormat.format(Date(session.modifiedAt))
                 "chat-month-$month" to month
             }
         }
@@ -1472,7 +1476,7 @@ private fun chatGroups(
 }
 
 /** Local midnight of [time], the unit a "today" heading is counted in. */
-private fun startOfDay(time: Long): Long = Calendar.getInstance().apply {
+private fun startOfDay(time: Long, calendar: Calendar = Calendar.getInstance()): Long = calendar.apply {
     timeInMillis = time
     set(Calendar.HOUR_OF_DAY, 0)
     set(Calendar.MINUTE, 0)

@@ -30,6 +30,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.HashMap
 import java.util.Locale
 import java.nio.file.Files as NioFiles
 
@@ -229,10 +230,21 @@ internal fun stampFor(modifiedAt: Long, now: Long): String {
         sameYear -> "MM-dd"
         else -> "yyyy-MM-dd"
     }
-    // Built per call rather than cached: `Locale.getDefault()` is what the interface
-    // switch changes, and a formatter remembered across that change would keep
-    // writing last language's numerals and date order.
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(modifiedAt))
+    // Cached per (locale, pattern) on this thread rather than rebuilt per call: a
+    // listing composes one row per entry and each row used to construct a fresh
+    // SimpleDateFormat (and two Calendars). The cache is keyed by the locale's tag
+    // because the interface switch changes `Locale.getDefault()`, so a formatter
+    // kept across that change would write the previous language's numerals.
+    return stampFormat(pattern).format(Date(modifiedAt))
+}
+
+private val stampFormats = ThreadLocal.withInitial { HashMap<String, SimpleDateFormat>() }
+
+private fun stampFormat(pattern: String): SimpleDateFormat {
+    val locale = Locale.getDefault()
+    val key = locale.toLanguageTag() + "|" + pattern
+    val formats = stampFormats.get()
+    return formats.getOrPut(key) { SimpleDateFormat(pattern, locale) }
 }
 
 /**
