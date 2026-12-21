@@ -324,6 +324,10 @@ class PiAgentSession internal constructor(
     @Volatile
     private var stopRequested = false
 
+    /** Set once [shutdown] retires this conversation; a background disk read must not publish afterwards. */
+    @Volatile
+    private var closed = false
+
     private var autoRestartJob: Job? = null
 
     private val powerManager =
@@ -361,7 +365,7 @@ class PiAgentSession internal constructor(
      *
      * Set only for a session this conversation started itself — a fresh launch, a
      * `new_session`, or the new child `ensureModelForPrompt` has to spawn because the
-     * old one is gone. [openFromDisk] and [switchSessionTo] clear it: an existing
+     * old one is gone. [beginOpenFromDisk] and [switchSessionTo] clear it: an existing
      * conversation is never renamed by the title rule, even when it has no name.
      *
      * The path is kept separately from [autoTitleCandidate] because pi names the file
@@ -407,29 +411,53 @@ class PiAgentSession internal constructor(
     private var restoredFrom: String? = null
 
     /**
-     * Fills the transcript from a saved conversation on disk, without starting anything.
+     * Switches this conversation to the loading state for a saved file before the read starts.
+     *
+     * Setting the loading flag and the chosen file in the same main-thread step as activation
+     * means the first frame after a drawer tap draws the loading pill and marks the right row,
+     * rather than flashing the new-conversation empty state while the file is read on IO.
+     */
+    internal fun beginOpenFromDisk(path: String) {
+        autoTitlePath.set(null)
+        autoTitleCandidate = false
+        restoreTarget = path
+        restoredFrom = path
+        _conversation.value = ConversationState(
+            sessionFile = path,
+            loadingSession = true,
+        )
+    }
+
+    /**
+     * Reads and folds a saved conversation on IO, without starting anything.
      *
      * The message list is the same envelope `get_messages` answers with, so the fold is
      * [ConversationReducer.replaceWithMessages]'s and the page cannot tell the two apart
-     * except that this one is instant.
+     * except that this one comes from disk. Reading and folding both run off the main thread:
+     * a picture-heavy session is several megabytes of base64 and hashing it on the tap was a
+     * visible frozen frame.
      *
      * @return true when the file was read and had at least one message.
      */
-    fun openFromDisk(path: String): Boolean {
+    internal suspend fun completeOpenFromDisk(path: String): Boolean {
         val file = File(path)
-        val payload = SessionTranscript.payload(file) ?: return false
-        autoTitlePath.set(null)
-        autoTitleCandidate = false
-        // Use the stored name in both the drawer and the header, without naming history.
-        val base = ConversationState(
-            sessionFile = path,
-            sessionName = payload.name,
-        )
-        _conversation.value = ConversationReducer
-            .replaceWithMessages(base, payload.messages)
-            .copy(loadingSession = false)
-        restoreTarget = path
-        restoredFrom = path
+        val loaded = withContext(Dispatchers.IO) {
+            val payload = SessionTranscript.payload(file) ?: return@withContext null
+            val base = ConversationState(
+                sessionFile = path,
+                sessionName = payload.name,
+            )
+            ConversationReducer
+                .replaceWithMessages(base, payload.messages)
+                .copy(loadingSession = false)
+        }
+        if (closed) return false
+        if (loaded == null) {
+            restoredFrom = null
+            _conversation.value = ConversationState()
+            return false
+        }
+        _conversation.value = loaded
         // A row's mode is its own: this is the file's record even when the app's
         // default has moved on since the conversation was last opened. The chat preset
         // and the network-tools switch are the same kind of record, read from the same
@@ -1868,6 +1896,7 @@ class PiAgentSession internal constructor(
      * nothing observes the `Stopped` it writes.
      */
     internal fun shutdown() {
+        closed = true
         stopRequested = true
         autoRestartJob?.cancel()
         autoRestartJob = null

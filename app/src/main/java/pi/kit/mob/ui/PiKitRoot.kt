@@ -436,8 +436,11 @@ private fun RootContent(
         // Read inside the effect rather than in the key or the condition above it: the
         // conversation flow changes on every token, and reading it in composition would
         // recompose this page for each one.
-        val hasHistory = session.conversation.value.items.isNotEmpty()
-        if (!hasHistory && session.agent.value is AgentStatus.Stopped) session.startAgent()
+        val conversation = session.conversation.value
+        val hasHistory = conversation.items.isNotEmpty()
+        if (!conversation.loadingSession && !hasHistory && session.agent.value is AgentStatus.Stopped) {
+            session.startAgent()
+        }
     }
 
     when (val status = runtime) {
@@ -732,9 +735,14 @@ private fun ChatTab(
     val open: (PiAgentSession.SessionSummary) -> Unit = remember(host, rootScope) {
         { summary ->
             openedPath = summary.path
-            val opened = host.openConversation(summary.path, summary.workspace)
-            if (opened == null) toasts?.show(text.sessions.poolFull(PiHost.MAX_ANSWERING))
-            rootScope.launch { opened?.startAgent() }
+            rootScope.launch {
+                val opened = host.openConversation(summary.path, summary.workspace)
+                if (opened == null) {
+                    toasts?.show(text.sessions.poolFull(PiHost.MAX_ANSWERING))
+                } else {
+                    opened.startAgent()
+                }
+            }
         }
     }
     // A completion notification names a session file; the root is the only place

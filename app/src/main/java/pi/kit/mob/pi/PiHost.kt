@@ -835,12 +835,13 @@ class PiHost private constructor(context: Context) {
      * A conversation that is already live is *activated*, not reopened: that is the
      * whole point — a tap on the drawer of a conversation that is answering
      * switches to it and leaves the answer running. Otherwise a conversation is opened
-     * for it, read from that file, and bound to the directory the session records;
-     * nothing is launched until the reader sends something.
+     * for it, activated immediately in the loading state, and its file is read and folded
+     * on IO before this function returns. The directory the session records binds to it;
+     * nothing is launched until the caller starts the returned session.
      *
      * @return null when the pool is full of working conversations.
      */
-    fun openConversation(path: String, workspace: String?): PiAgentSession? {
+    suspend fun openConversation(path: String, workspace: String?): PiAgentSession? {
         val existing = sessionFor(path)
         if (existing != null) {
             activate(existing)
@@ -848,10 +849,9 @@ class PiHost private constructor(context: Context) {
         }
         val session = makeRoom(bound = path) ?: return null
         _sessions.value = _sessions.value + session
-        // The transcript comes from the file, not from a process. Opening a saved
-        // conversation is a file read now; the agent is started when the reader sends
-        // something (`sendPrompt` starts it) and not before.
-        session.openFromDisk(path)
+        // Show the loading state and switch to the chosen row before the read starts; the
+        // JSONL parse and picture hashing happen on IO inside `completeOpenFromDisk`.
+        session.beginOpenFromDisk(path)
         // The workspace is fixed when the child starts, and a saved conversation records
         // the directory it ran in — opening it elsewhere would show one transcript while
         // every tool call acted in another tree.
@@ -859,6 +859,7 @@ class PiHost private constructor(context: Context) {
             session.prepareWorkspace(workspace)
         }
         activate(session)
+        session.completeOpenFromDisk(path)
         return session
     }
 

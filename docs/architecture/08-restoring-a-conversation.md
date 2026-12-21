@@ -22,14 +22,26 @@ conversation costs a few hundred milliseconds of frozen frame on the tap that op
 same shape twice: it reads the whole session into memory to copy its records, and then the
 conversation it opens reads the copy back.
 
-This is recorded rather than fixed, and the reason is not the size of the work: it is where
-the *state* would have to go. `ConversationState.loadingSession` exists for exactly this
-(§10.1's handshake), and its contract is that `switchSessionTo` is its only writer — a
-drawer open that came back a moment later would have to make the page draw "opening the
-conversation" for a conversation the reader has already been told is instant, and the
-drawer's own current-row mark keys on `sessionFile`, which the parse is what produces. A
-change that moves the read off the tap is therefore a change to this section's promise, not
-a `withContext(IO)` around one call.
+The read lives off the main thread now, and the state is what made that safe rather than a
+wrapper around the call. `PiHost.openConversation` is a suspend function: it creates the
+conversation, calls `beginOpenFromDisk` to publish `sessionFile` and
+`ConversationState.loadingSession = true` in the same main-thread step as `activate`, and
+only then hands the file to `completeOpenFromDisk`, which parses and folds on
+`Dispatchers.IO`. The existing loading pill draws for the interval, the drawer's current-row
+mark still finds the path, and the root's automatic-start effect explicitly skips a
+conversation with `loadingSession` set so a loading session cannot launch pi before its
+transcript arrives. `completeOpenFromDisk` ignores a result if `shutdown` closed the
+conversation while the read was in flight; a corrupt or empty file clears the loading flag
+and leaves the old empty-state fallback. The drawer open, notification open, and both fork
+actions all call the same suspend entry point.
+
+Measured on the 720×1280 emulator with a synthetic 200-message, 6.9 MB session carrying six
+1.2 MB base64 pictures, the tap that used to parse and hash on the main thread took one
+85 ms UI frame and logged 30 skipped frames; after the move the first frame is the same
+~53–56 ms that switching to a two-message history already costs on this debug build (the
+page rebuild, not the file), the disk work no longer appears in the UI phase, and the
+skipped-frame warning is gone. A smaller session still opens to its transcript, and the
+picture-heavy session's visible transcript and drawer highlight are unchanged.
 
 pi persists every session as JSONL, and a conversation opened from the drawer is rebuilt
 from that file (`SessionTranscript.payload`) without a process: the records are in the same
