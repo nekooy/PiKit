@@ -2444,7 +2444,7 @@ private fun ChatPage(
                     // a reader who scrolls away turns `follows` off and gets it back.
                     keyboardScrolling = { follow.follows && keyboardRisePx.value > 0f },
                     label = text.chat.jumpToLatest,
-                    bandHeightPx = bandHeightPx,
+                    bandHeightPx = { bandHeightPx },
                     modifier = Modifier.align(Alignment.BottomEnd),
                 )
             }
@@ -2905,7 +2905,17 @@ private fun JumpToLatestControl(
     /** True while the keyboard's own scroll is still catching up with its range. */
     keyboardScrolling: () -> Boolean = { false },
     label: String,
-    bandHeightPx: Int,
+    /**
+     * The band's measured height in pixels, as a reader rather than a value.
+     *
+     * The band's `onSizeChanged` includes the keyboard's live inset, so this moves on
+     * every step of the keyboard animation. Passed as an `Int` it was read in the
+     * page's composition and invalidated the whole chat page per frame — the same
+     * shape as the `canScrollForward` read that `JumpToLatestControl` already moved
+     * into a `snapshotFlow`. Read inside `Modifier.offset`'s layout lambda, an inset
+     * step re-places this control only.
+     */
+    bandHeightPx: () -> Int,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -2941,7 +2951,6 @@ private fun JumpToLatestControl(
             ),
         label = "jumpToLatest",
     ) {
-        val jumpBottom = with(LocalDensity.current) { bandHeightPx.toDp() }
         GlassIconButton(
             onClick = {
                 // The flag is raised *before* the follow flips, so the
@@ -2974,7 +2983,11 @@ private fun JumpToLatestControl(
                 // Inside the list's own box, which the composer's band no
                 // longer overlaps: the 10dp is the gutter's own figure and
                 // not a clearance from a floating panel.
-                .padding(end = 10.dp, bottom = 10.dp + jumpBottom),
+                .padding(end = 10.dp, bottom = 10.dp)
+                // The band's measured height, read here in the layout phase: a
+                // keyboard inset step then moves this disc without recomposing
+                // the chat page.
+                .offset { IntOffset(0, -bandHeightPx()) },
         ) {
             Icon(
                 // An arrow, not the chevron the disclosure controls use:

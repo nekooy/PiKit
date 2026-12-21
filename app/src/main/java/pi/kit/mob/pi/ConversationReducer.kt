@@ -1067,7 +1067,10 @@ object ConversationReducer {
         transform: (ChatItem.Assistant) -> ChatItem.Assistant,
     ): ConversationState {
         if (key == null) return this
-        val index = items.indexOfFirst { it.key == key && it is ChatItem.Assistant }
+        // Backwards: the open assistant is the newest row of its kind, so the
+        // scan starts at the tail instead of walking a long transcript's history
+        // on every streamed token. Keys are minted from `seq` and never reused.
+        val index = items.indexOfLast { it.key == key && it is ChatItem.Assistant }
         if (index < 0) return this
         return copy(items = items.toMutableList().also { list ->
             list[index] = transform(list[index] as ChatItem.Assistant)
@@ -1079,7 +1082,9 @@ object ConversationReducer {
         transform: (ChatItem.Tool) -> ChatItem.Tool,
     ): ConversationState {
         if (toolCallId == null) return this
-        val index = items.indexOfFirst { it.key == toolCallId && it is ChatItem.Tool }
+        // A tool card belongs to the newest turn the transcript is streaming into;
+        // scanning from the tail skips the history ahead of it.
+        val index = items.indexOfLast { it.key == toolCallId && it is ChatItem.Tool }
         if (index < 0) return this
         return copy(items = items.toMutableList().also { list ->
             list[index] = transform(list[index] as ChatItem.Tool)
@@ -1108,7 +1113,7 @@ object ConversationReducer {
         transform: (ChatItem.Tool) -> ChatItem.Tool,
     ): ConversationState {
         val id = delta.str("id") ?: return this
-        val index = items.indexOfFirst { it.key == id }
+        val index = items.indexOfLast { it.key == id }
         if (index < 0) return this
         return copy(items = items.toMutableList().also { list ->
             val tool = list[index] as ChatItem.Tool
