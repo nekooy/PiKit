@@ -41,6 +41,10 @@ private val IMAGE_NOTE_REGEX = Regex("""\[(?:Image|图像|画像)[^\]]*\]""")
 /** One attachment path as the prompt prints it: an absolute path with no spaces. */
 private val ABSOLUTE_PATH_REGEX = Regex("""^/\S+$""")
 
+/** Runs left behind where an image note was removed, and blank-line runs after the join. */
+private val MULTI_SPACE_REGEX = Regex("""[ \t]{2,}""")
+private val BLANK_LINES_REGEX = Regex("""\n{3,}""")
+
 /**
  * The heading each catalog puts above a file attachment's paths.
  *
@@ -74,8 +78,8 @@ internal fun parsePromptExtras(raw: String): PromptExtras {
     }
         // The notes leave holes; collapse the blank runs they opened so the
         // display text does not grow a ragged edge around every picture.
-        .replace(Regex("""[ \t]{2,}"""), " ")
-        .replace(Regex("""\n{3,}"""), "\n\n")
+        .replace(MULTI_SPACE_REGEX, " ")
+        .replace(BLANK_LINES_REGEX, "\n\n")
 
     val lines = withoutNotes.lines()
     val remove = BooleanArray(lines.size)
@@ -103,7 +107,7 @@ internal fun parsePromptExtras(raw: String): PromptExtras {
 
     val displayText = lines.filterIndexed { index, _ -> !remove[index] }
         .joinToString("\n")
-        .replace(Regex("""\n{3,}"""), "\n\n")
+        .replace(BLANK_LINES_REGEX, "\n\n")
         .trim()
 
     return PromptExtras(displayText, filePaths, imageNotes)

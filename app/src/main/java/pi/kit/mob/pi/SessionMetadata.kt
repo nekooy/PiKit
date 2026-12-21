@@ -67,6 +67,21 @@ object SessionMetadata {
     private val WHITESPACE = Regex("\\s+")
 
     /**
+     * The compact spellings pi actually writes. The regexes above tolerate spaces
+     * between the token and its value, but run over every line of a multi-megabyte
+     * session; a plain substring test settles the common case first —
+     * `MESSAGE.containsMatchIn` alone measured 330 µs against 164 µs for `contains`
+     * on the 374-line capture — and only the spaced shape pays for the regex.
+     */
+    private const val SESSION_INFO_MARK = "\"type\":\"session_info\""
+    private const val MESSAGE_MARK = "\"type\":\"message\""
+    private const val USER_ROLE_MARK = "\"role\":\"user\""
+    private const val ASSISTANT_ROLE_MARK = "\"role\":\"assistant\""
+
+    private fun hasField(line: String, compact: String, spaced: Regex): Boolean =
+        line.contains(compact) || spaced.containsMatchIn(line)
+
+    /**
      * The directory [file] records, read from its first record alone.
      *
      * The launch path needs this and nothing else: `pikit_agent_session` remembers which
@@ -108,7 +123,7 @@ object SessionMetadata {
                     }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
                 }
 
-                SESSION_INFO.containsMatchIn(line) -> {
+                hasField(line, SESSION_INFO_MARK, SESSION_INFO) -> {
                     val parsed = runCatching {
                         PiRecordParser.json.parseToJsonElement(line)
                             .jsonObject["name"]?.jsonPrimitive?.contentOrNull
@@ -118,9 +133,9 @@ object SessionMetadata {
                     name = parsed?.takeIf { it.isNotEmpty() }
                 }
 
-                MESSAGE.containsMatchIn(line) -> {
+                hasField(line, MESSAGE_MARK, MESSAGE) -> {
                     count++
-                    if (!firstTurnRead && USER_ROLE.containsMatchIn(line)) {
+                    if (!firstTurnRead && hasField(line, USER_ROLE_MARK, USER_ROLE)) {
                         val turn = runCatching {
                             val message = PiRecordParser.json.parseToJsonElement(line)
                                 .jsonObject["message"]?.jsonObject
@@ -215,8 +230,10 @@ object SessionMetadata {
      */
     fun searchText(lines: Sequence<String>): String = buildString {
         for (line in lines) {
-            if (!MESSAGE.containsMatchIn(line)) continue
-            if (!USER_ROLE.containsMatchIn(line) && !ASSISTANT_ROLE.containsMatchIn(line)) continue
+            if (!hasField(line, MESSAGE_MARK, MESSAGE)) continue
+            if (!hasField(line, USER_ROLE_MARK, USER_ROLE) &&
+                !hasField(line, ASSISTANT_ROLE_MARK, ASSISTANT_ROLE)
+            ) continue
             val spoken = runCatching {
                 // The message object itself, or nothing: returning early is what makes
                 // the two reads below plain `get`s rather than a chain of safe calls —

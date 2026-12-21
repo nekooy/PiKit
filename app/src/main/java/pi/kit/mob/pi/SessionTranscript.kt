@@ -123,8 +123,10 @@ object SessionTranscript {
                 for (line in lines) {
                     // Both prefilters before the parse: an image line in a session is
                     // megabytes, and most lines in the file are not messages at all.
-                    if (!IMAGE_BLOCK.containsMatchIn(line)) continue
-                    if (!USER_ROLE.containsMatchIn(line)) continue
+                    // The compact spelling pi writes is a substring test; only a
+                    // spaced variant pays for the regex.
+                    if (!line.contains(IMAGE_BLOCK_MARK) && !IMAGE_BLOCK.containsMatchIn(line)) continue
+                    if (!line.contains(USER_ROLE_MARK) && !USER_ROLE.containsMatchIn(line)) continue
                     val message = PiRecordParser.json.parseToJsonElement(line)
                         .jsonObject["message"] as? JsonObject ?: continue
                     if (message.str("role") != "user") continue
@@ -144,6 +146,8 @@ object SessionTranscript {
         (this[key] as? JsonPrimitive)?.contentOrNull
 
     /** Cheap prefilters the two checks above match against. */
+    private const val IMAGE_BLOCK_MARK = "\"type\":\"image\""
+    private const val USER_ROLE_MARK = "\"role\":\"user\""
     private val IMAGE_BLOCK = Regex("\"type\"\\s*:\\s*\"image\"")
     private val USER_ROLE = Regex("\"role\"\\s*:\\s*\"user\"")
 }

@@ -119,6 +119,16 @@ under three decisions:
 `SessionMetadata.snippet()` bounds the shown window to about 120 characters with ellipses,
 which is what stops a match in the middle of a chapter from putting the chapter in a list row.
 
+The cheap prefilters are a plain substring test first. The whitespace-tolerant regexes were
+run over every line of every session; pi writes the compact spelling (`"type":"message"`,
+`"role":"user"`), and on the 374-line capture `MESSAGE.containsMatchIn` alone measured
+330 µs against 164 µs for `String.contains`. `SessionMetadata.read`, `SessionMetadata.searchText`
+and `SessionTranscript.forEachPromptPicture` now test the compact mark with `contains` and
+fall back to the regex only for a spaced variant. `parsePromptExtras` also had three
+`Regex(...)` literals constructed inside the function on every prompt parse (12.8 µs per
+call, ~4.8 µs of it construction); they are file-level constants like the two patterns
+already beside them.
+
 ## Coming back to the session after the process dies
 
 pi has no resume flag: every `pi --mode rpc` launch opens a **new** session file under
