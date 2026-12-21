@@ -232,9 +232,11 @@ is acted on.
 - [ ] **The sweep is done: everything in `MAINTAINING.md`'s *Periodically* table that has
       a newer upstream is upgraded in this release's own change, before the version
       bump.** Gradle, AGP, Kotlin and its Compose compiler plugin, AndroidX, the BOM and
-      Miuix first; then `pi` and the extension in `tools/image-versions.json`, and the
-      bootstrap's tag and package set in `tools/build-runtime-image.py`; then
-      `npm audit --omit=dev` in both vendored trees; then a full
+      Miuix first, followed by `pi` in `tools/image-versions.json` and the bootstrap's
+      tag and package set in `tools/build-runtime-image.py`. Run `npm audit --omit=dev`
+      in `.runtime-build/cache/pi`. The old `web-access` cache can still report advisories
+      from the retired extension. Check the packaged `pikit-web/package.json` in
+      `content.zip` for its dependency-free replacement (§3). Finish with a full
       `python tools/build-apks.py`. Minors and patches in one batch, a major on its own
       against a full build, and a bootstrap bump as the device pass its row describes.
       A release that moved the pins after the dispatch has shipped the previous ones.
@@ -246,6 +248,10 @@ is acted on.
 - [ ] `versionName`/`versionCode` bumped in `gradle.properties`, in the commit
       being released — and `git status` clean, because the workflow releases the
       commit it checks out.
+      Copy the new version, code and snapshot date into `tools/pikit-doc-skill/SKILL.md`
+      and its `references/sources.md` and `references/development.md` where applicable.
+      `tools/test-pikit-doc.py` reads both pins to check the frontmatter and the
+      sources table. Check the version code and dates in the text as well.
 - [ ] `python tools/build-apks.py` passes locally — nothing else runs before the
       release job's own tests, unless you dispatch `ci.yml` on this commit.
 - [ ] Every behaviour this release changes has its reasoning and its measurement in

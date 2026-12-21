@@ -39,7 +39,7 @@ REQUIRED_TOPIC_TERMS = {
     "backup-and-restore.md": ("five categories", "Include API keys", "never in an archive"),
     "customize.md": ("AGENTS.user.md", "pikit-doc", "Add your own pi skill"),
     "development.md": ("build-apks.py", "IMAGE_INPUTS", "Hard constraints"),
-    "sources.md": ("0.8.9", "1.10.0", "Where the facts came from"),
+    "sources.md": ("Where the facts came from",),
     "troubleshooting.md": ("Troubleshooting", "pikit-doc"),
 }
 
@@ -124,10 +124,12 @@ def main() -> int:
         f"description is present, <=1024 chars and routes ({len(description)} chars)",
     )
     check(top.get("license") == "GPL-3.0-or-later", "license is present")
-    check("0.8.9" in top.get("compatibility", "") and "1.10.0" in top.get("compatibility", ""),
-          "compatibility names the app and pi versions")
-    check(metadata.get("pikit-version") == gradle_version(), "metadata.pikit-version matches gradle.properties")
+    app_version = gradle_version()
     pi_pin = json.loads((REPO_ROOT / "tools" / "image-versions.json").read_text(encoding="utf-8"))["pi"]
+    compatibility = top.get("compatibility", "")
+    check(app_version in compatibility and pi_pin in compatibility,
+          "compatibility names the app and pi versions")
+    check(metadata.get("pikit-version") == app_version, "metadata.pikit-version matches gradle.properties")
     check(metadata.get("pi-version") == pi_pin, "metadata.pi-version matches tools/image-versions.json")
     check("pikit-doc" in body and "Read next" in body, "body has the routing table")
     check("pikit-settings" in body and "pikit://settings" in body,
@@ -159,6 +161,8 @@ def main() -> int:
         bad = [link for link in local_links if not (reference.parent / link).is_file()]
         check(not bad, f"{reference.name}: its {len(local_links)} local link(s) resolve")
         terms = REQUIRED_TOPIC_TERMS.get(reference.name, ())
+        if reference.name == "sources.md":
+            terms += (app_version, pi_pin)
         missing = [term for term in terms if term.lower() not in ref_text.lower()]
         check(not missing, f"{reference.name} covers its topic" + ("" if not missing else f" — {missing}"))
 
