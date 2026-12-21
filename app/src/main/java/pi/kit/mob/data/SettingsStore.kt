@@ -782,8 +782,11 @@ enum class FontSize(val code: String, val scale: Float) {
      * **Null is "follow the accent colour".** A fresh install leaves both colours null,
      * so the discs track [accentColor]; tapping a swatch in the avatar editor stores
      * one of the eight and the disc stops following. The blank string in preferences
-     * is that null, which is why the three states ([AvatarColor] chosen, follow, and
-     * an old install whose stored value predates this one) stay distinguishable.
+     * is that null. An older build had no follow state: its missing preference
+     * resolved to [AvatarColor.DEFAULT] (blue) for both speakers, and any settings
+     * write persisted that concrete blue. The first read by this build therefore
+     * clears an unmarked stored blue to null; a marker written beside a later swatch
+     * choice keeps that choice pinned, even when the chosen code is blue again.
      */
     val aiAvatarName: String = "",
     val aiAvatarImage: String = "",
@@ -927,6 +930,12 @@ class SettingsStore(context: Context) {
     private val prefs = appContext
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    init {
+        // Must run before `current` reads the avatar colours below. A user who only
+        // upgraded should land on the new follow default, not inherit the old blue.
+        migrateLegacyAvatarColors()
+    }
+
     // Held so that the profile store can refresh the snapshot from the
     // constructor, before a StateFlow would exist to be published.
     private val current = AtomicReference(
@@ -1038,7 +1047,7 @@ class SettingsStore(context: Context) {
             }
         }
 
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_THINKING, next.thinkingLevel)
             .putString(KEY_LEVELS, next.availableThinkingLevels.joinToString(","))
             .putString(KEY_LEVELS_FOR, next.availableThinkingLevelsFor)
@@ -1068,7 +1077,15 @@ class SettingsStore(context: Context) {
             .putString(KEY_USER_AVATAR_NAME, next.userAvatarName)
             .putString(KEY_USER_AVATAR_IMAGE, next.userAvatarImage)
             .putString(KEY_USER_AVATAR_COLOR, next.userAvatarColor?.code.orEmpty())
-            .apply()
+        // An explicit colour choice survives future reads, including a choice of the
+        // legacy default blue that the migration above clears for unmarked installs.
+        if (next.aiAvatarColor != currentSettings.aiAvatarColor) {
+            editor.putBoolean(KEY_AI_AVATAR_COLOR_CHOSEN, true)
+        }
+        if (next.userAvatarColor != currentSettings.userAvatarColor) {
+            editor.putBoolean(KEY_USER_AVATAR_COLOR_CHOSEN, true)
+        }
+        editor.apply()
         // The model fields are read back from the active profile rather than
         // taken from `next`, which keeps one source of truth for them. Every
         // preference field is named below rather than left to `publish`'s
@@ -1153,6 +1170,44 @@ class SettingsStore(context: Context) {
         prefs.getString(KEY_CHAT_SYSTEM_PROMPT, DEFAULT_CHAT_SYSTEM_PROMPT).orEmpty()
 
     /**
+     * One-time upgrade path from the pre-accent avatar model into "follow the accent".
+     *
+     * Before the accent existed, `AvatarColor.fromCode(null)` returned its default
+     * [AvatarColor.BLUE] for *both* speakers, and every `SettingsStore.update` wrote the
+     * colours back as concrete `"blue"` codes. An install that never touched the avatar
+     * editor can therefore arrive with both avatar preferences pinned to blue. Clearing
+     * an unmarked blue restores the new default (null, follow). Any other stored code
+     * was a deliberate choice and is kept; it gains its chosen marker so it stays
+     * pinned. The markers are written only for explicit choices, which lets a later
+     * deliberate pick of blue pin too instead of being migrated again.
+     */
+    private fun migrateLegacyAvatarColors() {
+        val editor = prefs.edit()
+        var changed = false
+        if (!prefs.getBoolean(KEY_AI_AVATAR_COLOR_CHOSEN, false)) {
+            val stored = AvatarColor.fromCodeOrNull(prefs.getString(KEY_AI_AVATAR_COLOR, null))
+            if (stored == AvatarColor.BLUE) {
+                editor.putString(KEY_AI_AVATAR_COLOR, "")
+                changed = true
+            } else if (stored != null) {
+                editor.putBoolean(KEY_AI_AVATAR_COLOR_CHOSEN, true)
+                changed = true
+            }
+        }
+        if (!prefs.getBoolean(KEY_USER_AVATAR_COLOR_CHOSEN, false)) {
+            val stored = AvatarColor.fromCodeOrNull(prefs.getString(KEY_USER_AVATAR_COLOR, null))
+            if (stored == AvatarColor.BLUE) {
+                editor.putString(KEY_USER_AVATAR_COLOR, "")
+                changed = true
+            } else if (stored != null) {
+                editor.putBoolean(KEY_USER_AVATAR_COLOR_CHOSEN, true)
+                changed = true
+            }
+        }
+        if (changed) editor.apply()
+    }
+
+    /**
      * Re-reads preferences and the profile file and publishes the result.
      *
      * The restore path needs this and nothing else does. This store is the only
@@ -1168,6 +1223,7 @@ class SettingsStore(context: Context) {
      * have to be in place before it runs.
      */
     fun reload(): PiSettings {
+        migrateLegacyAvatarColors()
         profiles.reload()
         return publish(
             thinkingLevel = thinkingLevel(),
@@ -1421,13 +1477,16 @@ class SettingsStore(context: Context) {
         /**
          * The two avatars' labels (blank = the built-in mark) and their colours.
          *
-         * A blank colour is the "follow the accent" state, so an old install whose
-         * stored value predates the accent keeps that value and a fresh one follows.
+         * A blank colour is the "follow the accent" state. An old build's unmarked
+         * stored blue is its default, not a choice; [migrateLegacyAvatarColors] turns
+         * it into a blank once, and the chosen markers protect later explicit picks.
          */
         private const val KEY_AI_AVATAR_NAME = "ai_avatar_name"
         private const val KEY_AI_AVATAR_COLOR = "ai_avatar_color"
+        private const val KEY_AI_AVATAR_COLOR_CHOSEN = "ai_avatar_color_chosen"
         private const val KEY_USER_AVATAR_NAME = "user_avatar_name"
         private const val KEY_USER_AVATAR_COLOR = "user_avatar_color"
+        private const val KEY_USER_AVATAR_COLOR_CHOSEN = "user_avatar_color_chosen"
 
         /**
          * The remembered level list, comma-separated.

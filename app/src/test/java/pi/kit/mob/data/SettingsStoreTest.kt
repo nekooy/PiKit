@@ -181,6 +181,99 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `legacy blue defaults follow the accent after upgrade`() {
+        val preferences = FakeSharedPreferences()
+        // What the pre-accent build wrote for an untouched install: fromCode(null)
+        // returned DEFAULT = BLUE for both speakers, and any settings write persisted it.
+        preferences.edit()
+            .putString("accent_color", "blue")
+            .putString("ai_avatar_color", "blue")
+            .putString("user_avatar_color", "blue")
+            .apply()
+        val files = tempDir()
+        val store = SettingsStore(FakeContext(preferences, files))
+
+        assertNull("the legacy agent default is not a pinned colour", store.read().aiAvatarColor)
+        assertNull("the legacy reader default is not a pinned colour", store.read().userAvatarColor)
+        assertEquals("", preferences.getString("ai_avatar_color", null))
+        assertEquals("", preferences.getString("user_avatar_color", null))
+
+        store.update { it.copy(accentColor = AccentColor.AMBER) }
+        assertEquals(AccentColor.AMBER.avatar, store.read().aiAvatarDisc)
+        assertEquals(AccentColor.AMBER.avatar, store.read().userAvatarDisc)
+
+        val rebuilt = SettingsStore(FakeContext(preferences, files))
+        assertNull(rebuilt.read().aiAvatarColor)
+        assertNull(rebuilt.read().userAvatarColor)
+        assertEquals(AccentColor.AMBER.avatar, rebuilt.read().aiAvatarDisc)
+    }
+
+    @Test
+    fun `legacy avatar colours other than blue stay pinned`() {
+        val preferences = FakeSharedPreferences()
+        preferences.edit()
+            .putString("ai_avatar_color", "indigo")
+            .putString("user_avatar_color", "teal")
+            .apply()
+        val files = tempDir()
+        val store = SettingsStore(FakeContext(preferences, files))
+
+        assertEquals(AvatarColor.INDIGO, store.read().aiAvatarColor)
+        assertEquals(AvatarColor.TEAL, store.read().userAvatarColor)
+        assertEquals(true, preferences.getBoolean("ai_avatar_color_chosen", false))
+        assertEquals(true, preferences.getBoolean("user_avatar_color_chosen", false))
+
+        store.update { it.copy(accentColor = AccentColor.PURPLE) }
+        val rebuilt = SettingsStore(FakeContext(preferences, files))
+        assertEquals(AvatarColor.INDIGO, rebuilt.read().aiAvatarDisc)
+        assertEquals(AvatarColor.TEAL, rebuilt.read().userAvatarDisc)
+    }
+
+    @Test
+    fun `blue chosen after the upgrade remains pinned on later launches`() {
+        val preferences = FakeSharedPreferences()
+        val files = tempDir()
+        val store = SettingsStore(FakeContext(preferences, files))
+
+        store.update {
+            it.copy(
+                accentColor = AccentColor.TEAL,
+                aiAvatarColor = AvatarColor.BLUE,
+                userAvatarColor = AvatarColor.BLUE,
+            )
+        }
+        val rebuilt = SettingsStore(FakeContext(preferences, files))
+
+        assertEquals(true, preferences.getBoolean("ai_avatar_color_chosen", false))
+        assertEquals(true, preferences.getBoolean("user_avatar_color_chosen", false))
+        assertEquals(AvatarColor.BLUE, rebuilt.read().aiAvatarColor)
+        assertEquals(AvatarColor.BLUE, rebuilt.read().userAvatarColor)
+        assertEquals(AvatarColor.BLUE, rebuilt.read().aiAvatarDisc)
+        assertEquals(AvatarColor.BLUE, rebuilt.read().userAvatarDisc)
+    }
+
+    @Test
+    fun `reload migrates legacy blue restored from an old backup`() {
+        val preferences = FakeSharedPreferences()
+        val files = tempDir()
+        val store = SettingsStore(FakeContext(preferences, files))
+        store.update { it.copy(accentColor = AccentColor.GREEN) }
+
+        preferences.edit()
+            .putString("ai_avatar_color", "blue")
+            .putString("user_avatar_color", "blue")
+            .apply()
+        val reloaded = store.reload()
+
+        assertNull(reloaded.aiAvatarColor)
+        assertNull(reloaded.userAvatarColor)
+        assertEquals(AccentColor.GREEN.avatar, reloaded.aiAvatarDisc)
+        assertEquals(AccentColor.GREEN.avatar, reloaded.userAvatarDisc)
+        assertEquals("", preferences.getString("ai_avatar_color", null))
+        assertEquals("", preferences.getString("user_avatar_color", null))
+    }
+
+    @Test
     fun `a fresh install reads 100 per cent, at the size the ladder called 95`() {
         val store = newStore()
 
