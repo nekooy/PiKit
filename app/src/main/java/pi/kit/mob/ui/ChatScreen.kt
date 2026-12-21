@@ -106,7 +106,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -5938,14 +5937,12 @@ private fun Composer(
             // content padding is the same 12dp as the band's other insets, so the
             // first chip stands where the field below it starts.
             //
-            // The fades are what say "there is more". Content padding alone was not
-            // enough: on a phone a long chip is cut at the screen edge with nothing
-            // between it and the edge to say the row continues, and a half-visible pill
-            // at a hard edge reads as a layout fault rather than as a scroll. Each fade
-            // is drawn in the band's own colour, and the draw pass reads the row's own
-            // scroll state, so one appears exactly while there is content behind it.
-            // It covers no touch: a `draw` pass takes no pointer events, so the chip
-            // under a fade is still tappable where it shows.
+            // No edge fade: the 28dp gradient of the band's `surface` that used to sit
+            // at either end while the row could scroll that way was painted over the
+            // chips rather than clipping them — it took the chip's white 249 down to
+            // the page's #EEEEEE across its last 56 px, glyphs included, and read as a
+            // dirty shadow on the end of a chip. The clipped pill says the row
+            // continues without washing the chip out.
             // What the workspace chip says: the folder's own name — the built-in one is
             // `workspace` — and whether it is the default. A workspace whose folder the
             // reader deleted is not in the list, and the chip falls back to the path's
@@ -5966,47 +5963,9 @@ private fun Composer(
                         ?: java.io.File(defaultWorkspacePath).name
                 }
             val chipState = rememberLazyListState()
-            // The band's own colour, read in composition: `MiuixTheme.colorScheme` is
-            // a composable read and a `DrawScope` is not one, and the fade has to end
-            // on exactly the colour behind the row or it is a visible rectangle. It is
-            // the *band's* colour, so it moved with the band from `surfaceContainer` to
-            // `surface` — a fade left on the old value would have been a white wash over
-            // a grey strip.
-            val bandColor = MiuixTheme.colorScheme.surface
             LazyRow(
                 state = chipState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawWithContent {
-                        drawContent()
-                        val fade = CHIP_FADE_WIDTH.toPx()
-                        val clear = bandColor.copy(alpha = 0f)
-                        // Each edge fades only while there is content behind it, so a
-                        // row that fits has no gradient at all and one scrolled to its
-                        // end keeps only the leading fade.
-                        if (chipState.canScrollBackward) {
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(bandColor, clear),
-                                    startX = 0f,
-                                    endX = fade,
-                                ),
-                                topLeft = Offset.Zero,
-                                size = Size(fade, size.height),
-                            )
-                        }
-                        if (chipState.canScrollForward) {
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(clear, bandColor),
-                                    startX = size.width - fade,
-                                    endX = size.width,
-                                ),
-                                topLeft = Offset(size.width - fade, 0f),
-                                size = Size(fade, size.height),
-                            )
-                        }
-                    },
+                modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -7324,15 +7283,6 @@ private fun ControlChipMenu(
         content = content,
     )
 }
-
-/**
- * How wide the fade at the end of the chip row is.
- *
- * One chip's own side inset plus its glyph — wide enough that a cut pill is visibly
- * going away rather than chopped, short enough not to hide the label of a chip the
- * reader has almost scrolled to.
- */
-private val CHIP_FADE_WIDTH = 28.dp
 
 /** The chip's height, its side inset, and the glyph inside it. */
 private val CHIP_HEIGHT = 32.dp

@@ -850,8 +850,7 @@ private fun ScrollableFormula(content: @Composable () -> Unit) {
             // the scroller the edge fade was painted at the far end of the formula — off
             // screen, so the hint that says "this formula is wider than the line" was
             // invisible exactly when it was needed — and the progress pill was 90% of
-            // the *content*, so it slid out of view with the ink it reports on. The
-            // composer's chip band draws its fades the same way, for the same reason.
+            // the *content*, so it slid out of view with the ink it reports on.
             .drawWithContent {
                 drawContent()
                 val faded = EDGE_FADE.toPx()
