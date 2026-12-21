@@ -189,11 +189,16 @@ internal class MathInline(
      * and descent are overwritten by Compose's `LineHeightSpan.chooseHeight` when the style fixes a
      * line height — see [withMathLineHeight].
      */
-    val requiredLineHeight: TextUnit
-        get() = inlineContent.values
-            .map { it.placeholder.height }
-            .maxByOrNull { it.value }
-            ?: TextUnit.Unspecified
+    val requiredLineHeight: TextUnit = run {
+        // One pass over the (usually empty) map, computed once per rendered
+        // MathInline instead of rebuilding a mapped list on every recomposition.
+        var tallest = TextUnit.Unspecified
+        for (content in inlineContent.values) {
+            val height = content.placeholder.height
+            if (tallest == TextUnit.Unspecified || height.value > tallest.value) tallest = height
+        }
+        tallest
+    }
 }
 
 /**

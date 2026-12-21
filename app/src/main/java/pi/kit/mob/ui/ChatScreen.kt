@@ -2724,19 +2724,24 @@ private fun ChatPage(
         val fadeHeight = fadeSolidHeight + FADE_TAIL
         val fadeSolid = if (fadeHeight > 0.dp) fadeSolidHeight / fadeHeight else 0f
         val ramp = 1f - fadeSolid
+        val fadeSurface = MiuixTheme.colorScheme.surface
+        // Remembered: the page recomposes per streamed token, and the gradient is
+        // the same Brush for the same surface colour and two ratios until the theme
+        // or the top inset changes. It used to be rebuilt every pass.
+        val fadeBrush = remember(fadeSurface, fadeSolid, ramp) {
+            Brush.verticalGradient(
+                0f to fadeSurface,
+                fadeSolid to fadeSurface,
+                fadeSolid + ramp * 0.45f to fadeSurface.copy(alpha = 0.62f),
+                fadeSolid + ramp * 0.8f to fadeSurface.copy(alpha = 0.26f),
+                1f to Color.Transparent,
+            )
+        }
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(fadeHeight)
-                .background(
-                    Brush.verticalGradient(
-                        0f to MiuixTheme.colorScheme.surface,
-                        fadeSolid to MiuixTheme.colorScheme.surface,
-                        fadeSolid + ramp * 0.45f to MiuixTheme.colorScheme.surface.copy(alpha = 0.62f),
-                        fadeSolid + ramp * 0.8f to MiuixTheme.colorScheme.surface.copy(alpha = 0.26f),
-                        1f to Color.Transparent,
-                    ),
-                ),
+                .background(fadeBrush),
         )
 
         ChatHeader(
@@ -3539,7 +3544,9 @@ internal sealed interface TranscriptCard {
     /** The reader's own message: one card, one row. */
     data class Prompt(val row: TranscriptRow.Message) : TranscriptCard {
         override val key: String get() = row.key
-        override val rows: List<TranscriptRow> get() = listOf(row)
+        // Stored rather than a getter: the list lambda reads it on every pass, and
+        // the getter returned a fresh one-element list each time.
+        override val rows: List<TranscriptRow> = listOf(row)
     }
 
     /** Everything one turn produced, inside one frame. */

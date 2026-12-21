@@ -53,7 +53,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -853,7 +852,9 @@ internal fun DisclosureChevron(
     modifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
 ) {
-    val rotation by animateFloatAsState(
+    // Read in the layer, not in composition: the spring would otherwise
+    // recompose this icon on every animation frame while a panel opens.
+    val rotation = animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = GlassMotion.springOf(damping = 1f, response = 0.24f),
         label = "disclosure-chevron",
@@ -863,7 +864,7 @@ internal fun DisclosureChevron(
         contentDescription = null,
         modifier = modifier
             .size(CHEVRON_SIZE)
-            .rotate(rotation),
+            .graphicsLayer { rotationZ = rotation.value },
         tint = tint,
     )
 }
