@@ -295,7 +295,7 @@ is acted on.
    one could do: `SECURITY.md` and any chapter under `docs/architecture/` that
    describes behaviour this build changed.
 
-### The notes: Chinese, four sections, and the same parts around them every time
+### The notes: Chinese and English, four sections in each, and the same parts around them every time
 
 [`v0.2.0`](https://github.com/nekooy/PiKit/releases/tag/v0.2.0) is the worked example: the block
 below is that body's shape with the version-specific parts blanked out, and the shape is what to
@@ -329,6 +329,35 @@ sentence about one release is wrong in the next.
 此版本和上版本使用同一把签名密钥，且无破坏性变更，可以直接覆盖安装升级。
 
 **Full Changelog**: https://github.com/nekooy/PiKit/compare/v<previous>...v<version>
+
+---
+
+### New Features
+
+- <the same bullet in English>
+
+### Improvements
+
+- <the same bullet in English>
+
+### Bug Fixes
+
+- Fixed…<the same bullet in English>
+
+### Other Changes
+
+- <the same bullet in English>
+
+### Which file to choose:
+
+| Device | File |
+| --- | --- |
+| Phone, tablet | `app-arm64-release.apk` |
+| `x86_64` emulator | `app-x64-release.apk` |
+
+This release uses the same signing key as the previous release and has no breaking changes, so you can install it directly over the previous version.
+
+**Full Changelog**: https://github.com/nekooy/PiKit/compare/v<previous>...v<version>
 ```
 
 - **Start from the range, not from the work you remember doing.**
@@ -339,10 +368,16 @@ sentence about one release is wrong in the next.
   Material 3 Expressive reworks, the AGP/Gradle/material3 bump and a documentation commit:
   four commits, 79 files and +11600/-6200 lines, which was most of the release — and the
   part a reader notices first. Enumerate the range, then fold it into the four sections.
-- **An empty section is left out, not written as "无".** A heading with nothing under it
-  is a promise the release did not keep, and the four names are fixed so a reader knows
-  which one to look in: what is new, what got better, what was broken, and what else
-  moved.
+- **The English block is the Chinese block with the same structure.** It comes after the
+  Chinese block, separated by a horizontal rule; it starts directly with the `### New
+  Features` heading. It repeats every section in the same order — `New Features`,
+  `Improvements`, `Bug Fixes`, `Other Changes`, then `Which file to choose:` and the file
+  table — with every bullet translated one for one in the same order, and the same
+  upgrade sentence and changelog link. A reader of either block gets the whole note.
+- **An empty section is left out of both blocks, not written as "无" or "None".** A heading
+  with nothing under it is a promise the release did not keep, and the four names are
+  fixed so a reader knows which one to look in: what is new, what got better, what was
+  broken, and what else moved.
 - **A bullet is one line**, and it says what changed rather than how. The measurement
   that settled a design belongs in the chapter that describes it, and the commit list is
   behind the compare link.
