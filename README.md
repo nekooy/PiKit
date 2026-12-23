@@ -25,18 +25,18 @@ needed is one that can reach the model provider.
   Miuix, the MIUI/HyperOS component library for Compose, one conversation page with a
   drawer, no WebView. English, 简体中文 or 日本語.
 - **Chat on pi's RPC protocol.** A finished turn folds to one line
-  (`Worked 47s · 5 steps`) and reopens on a tap; thinking level, model, context use and
-  cache hits are chips above the input, and both switches apply without restarting the
-  agent.
+  (`Worked 47s · 5 steps`) and reopens on a tap; thinking level, model and prompt cache
+  hit rate are chips above the input, the context-window ring sits beside the send
+  button, and changing the model or thinking level applies without restarting the agent.
 - **Work and chat, two modes per conversation.** Work mode is the full coding agent:
   pi's prompt, `AGENTS.md`, the bundled web tools and seven built-in tools. Chat mode
   loads none of that: its leading context is a preset — by default just the current
   time — and a switch can lend the conversation just web search and page fetch. The
   drawer lists each mode's own conversations, and converting one keeps every message.
 - **A terminal and a file manager.** PTY sessions that keep running when you leave the
-  page, the keys a phone keyboard lacks, and a read-only file manager over `$HOME`: a
-  tappable path, a filter and three orders, a size or entry count per row, image previews
-  and copy-path.
+  page, the keys a phone keyboard lacks, and a read-only file manager over the
+  conversation's workspace: a tappable path, a filter and three orders, a size or entry
+  count per row, image previews and copy-path.
 
 ## Install
 
@@ -48,7 +48,7 @@ needed is one that can reach the model provider.
   </a>
 </p>
 
-<p align="center"><sub>Phones and tablets · about 110 MB</sub></p>
+<p align="center"><sub>Phones and tablets · about 100 MB</sub></p>
 
 First launch unpacks the runtime (a few seconds). Give it the API key under
 **Settings → Model & provider**, or `pi /login` on the terminal page for a subscription.
@@ -68,7 +68,7 @@ python tools/build-apks.py    # checks, tests, then all four APKs
 python tools/build-apks.py --debug-only --flavor x64   # one APK for the emulator
 ```
 
-The runtime images are generated rather than committed (~110 MB of archives per ABI,
+The runtime images are generated rather than committed (~100 MB of archives per ABI,
 ~300 MB unpacked), so that command assembles a missing or stale one on the way.
 
 ## Documentation

@@ -886,7 +886,7 @@ internal val TerminalGlyph: ImageVector by lazy {
  * The previous version was four plain `Text`s and a full-width progress bar on
  * the app's *light* content background, with nothing on it that identified the
  * app. On a cold start that is the only thing a user sees for a minute or two —
- * measured: about 110 MB of archives stream out of the APK — and a grey bar on
+ * measured: about 100 MB of archives stream out of the APK — and a grey bar on
  * near-white reads as a stall rather than as work being done.
  *
  * Three changes, and each is for a specific reason:
@@ -903,7 +903,7 @@ internal val TerminalGlyph: ImageVector by lazy {
  *    thing that changes, so it is what the eye should land on.
  *  - **The file being unpacked is shown.** It comes from the installer's own
  *    progress messages, so the screen reports real work instead of a bar that
- *    appears frozen while a 76 MB archive is written.
+ *    appears frozen while a 51 MB archive is written.
  */
 @Composable
 private fun InstallProgress(text: pi.kit.mob.locales.Strings, fraction: Float, message: String) {

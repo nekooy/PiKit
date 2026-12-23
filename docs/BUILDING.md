@@ -108,7 +108,7 @@ the guard named, so a four-variant build does not redo the three that were fine.
 The same steps by hand, when one of them needs its own flags or its own output:
 
 ```bash
-# 1. Assemble the offline runtime images (~105 MB of assets per ABI). This
+# 1. Assemble the offline runtime images (~98 MB of assets per ABI). This
 #    downloads the Termux bootstrap, its .deb dependencies and the npm packages
 #    once, then relocates the package id throughout.
 python tools/build-runtime-image.py --all
@@ -159,7 +159,7 @@ reason — a build/device mismatch is reported, not papered over.
 ## Why the images are a separate step
 
 They are not committed. Each is around 300 MB of binaries assembled from upstream
-sources — measured: a 91 MB bootstrap plus the 209 MB of overlay and content files
+sources — measured: a 77 MB bootstrap plus the 215 MB of overlay and content files
 that are not already in it — and they are reproducible from `tools/build-runtime-image.py`
 plus a network connection, so committing them would only ever add a merge conflict. The
 app cannot be built without them: `BootstrapInstaller.plan()` fails with an
@@ -233,15 +233,15 @@ The builder's work, in order:
 
 | Artifact | Size (decimal MB, as a download reports it) | Contains |
 | --- | --- | --- |
-| `app-arm64-debug.apk` | ~130 MB | arm64 runtime image, `libtermux.so` (arm64) |
-| `app-arm64-release.apk` | ~110 MB | as above, R8-shrunk |
-| `app-x64-debug.apk` | ~130 MB | x86_64 runtime image, `libtermux.so` (x86_64) |
-| `app-x64-release.apk` | ~110 MB | as above, R8-shrunk |
+| `app-arm64-debug.apk` | ~118 MB | arm64 runtime image, `libtermux.so` (arm64) |
+| `app-arm64-release.apk` | ~101 MB | as above, R8-shrunk |
+| `app-x64-debug.apk` | ~117 MB | x86_64 runtime image, `libtermux.so` (x86_64) |
+| `app-x64-release.apk` | ~101 MB | as above, R8-shrunk |
 
 Each flavour carries only its own architecture's image and native library, so neither
 APK is a fat binary. Inside each APK the runtime
 archives are stored uncompressed, which is what lets the app stream them out of
-assets during first-run unpacking without buffering ~110 MB in memory.
+assets during first-run unpacking without buffering ~100 MB in memory.
 
 ### The size of an APK is checked, not just its contents
 

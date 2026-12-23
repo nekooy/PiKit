@@ -41,5 +41,5 @@ assignees: ""
 <!--
 `adb logcat` output around the failure, and — if the agent or the shell is involved —
 what the Terminal tab printed. A runtime image is unpacked on first launch
-(~110 MB from the APK) and messages from the installer name the file it is on.
+(~100 MB from the APK) and messages from the installer name the file it is on.
 -->

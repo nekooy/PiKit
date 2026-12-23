@@ -2,7 +2,7 @@
 
 PiKit is an Android app that runs the [pi](https://pi.dev) coding agent inside a
 Termux-based Linux environment bundled in the APK. Android 8.0 or later on
-`arm64-v8a` or `x86_64`. A release APK is about 110 MB; everything except model
+`arm64-v8a` or `x86_64`. A release APK is about 100 MB; everything except model
 traffic is local. There is no separate Termux app to install, no npm install, no
 account to create.
 
