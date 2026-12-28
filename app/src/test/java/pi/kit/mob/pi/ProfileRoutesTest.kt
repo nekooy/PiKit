@@ -77,15 +77,19 @@ class ProfileRoutesTest {
         val compat = projectedModel()["compat"]!!.jsonObject
         assertEquals("deepseek", compat["thinkingFormat"]!!.jsonPrimitive.content)
         assertFalse("supportsReasoningEffort" in compat)
+        assertEquals(true, compat["supportsStrictMode"]!!.jsonPrimitive.boolean)
         val levels = projectedModel()["thinkingLevelMap"]!!.jsonObject
         assertFalse("off" in levels)
     }
 
     @Test
-    fun `a relay in front of DeepSeek is asked with reasoning_effort alone`() {
+    fun `a relay in front of DeepSeek is asked with reasoning_effort alone and no strict tools`() {
         // cf.api.fan's DeepSeek relay rejects a request carrying both `thinking` and
         // `reasoning_effort`; pi-ai's `openai` format sends only the latter, and `off`
         // needs an explicit `none` because that format has no `thinking.type` switch.
+        // The native `supportsStrictMode: true` cannot travel either: pi-ai marks the
+        // four constrained-sampling built-ins strict and leaves grep/find/ls non-strict,
+        // and a relay enforcing DeepSeek's strict rule rejects the mixed request.
         val model = projectedModel(profile.copy(baseUrl = "https://cf.api.fan/v1"))
         val compat = model["compat"]!!.jsonObject
         assertEquals("openai", compat["thinkingFormat"]!!.jsonPrimitive.content)
@@ -96,7 +100,7 @@ class ProfileRoutesTest {
             true,
             compat["requiresReasoningContentOnAssistantMessages"]!!.jsonPrimitive.boolean,
         )
-        assertEquals(true, compat["supportsStrictMode"]!!.jsonPrimitive.boolean)
+        assertEquals(false, compat["supportsStrictMode"]!!.jsonPrimitive.boolean)
         assertEquals(true, compat["supportsMidConvoSystemMessages"]!!.jsonPrimitive.boolean)
         val levels = model["thinkingLevelMap"]!!.jsonObject
         assertEquals("none", levels["off"]!!.jsonPrimitive.content)
@@ -138,6 +142,7 @@ class ProfileRoutesTest {
             val obj = model.jsonObject
             val compat = obj["compat"]?.jsonObject ?: error("model has no compat: $obj")
             assertEquals("openai", compat["thinkingFormat"]!!.jsonPrimitive.content)
+            assertEquals(false, compat["supportsStrictMode"]!!.jsonPrimitive.boolean)
             assertEquals("none", obj["thinkingLevelMap"]!!.jsonObject["off"]!!.jsonPrimitive.content)
         }
         // The official profile still gets the native dialect even when it is the first one.

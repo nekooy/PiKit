@@ -198,9 +198,16 @@ internal fun JsonObject?.string(key: String): String? = (this?.get(key) as? Json
  * the second field and are left untouched — their `thinking.type` is the only control
  * their host accepts.
  *
+ * `supportsStrictMode` does not survive either. The native table says true for the
+ * official host, where pi-ai marks only `read`, `bash`, `edit` and `write` (the tools
+ * that declare `constrainedSampling`) `strict: true` while `grep`, `find` and `ls`
+ * stay non-strict. A relay that enforces DeepSeek's strict rule rejects that mixed
+ * request with `400 Cannot use strict tool with non-strict tool in the same request`,
+ * so the relay gets `supportsStrictMode: false` and every tool goes non-strict.
+ *
  * The rest of `compat` is kept: `requiresReasoningContentOnAssistantMessages`,
- * `maxTokensField`, `supportsStore`, the strict-tool and mid-conversation flags all
- * describe how requests are shaped rather than the one field this relay rejects.
+ * `maxTokensField`, `supportsStore` and `supportsMidConvoSystemMessages` describe how
+ * requests are shaped rather than the one field this relay rejects.
  */
 internal fun relayedModelFacts(facts: JsonObject): JsonObject {
     val compat = facts["compat"] as? JsonObject ?: return facts
@@ -210,6 +217,7 @@ internal fun relayedModelFacts(facts: JsonObject): JsonObject {
         compat + mapOf(
             "thinkingFormat" to JsonPrimitive("openai"),
             "supportsReasoningEffort" to JsonPrimitive(true),
+            "supportsStrictMode" to JsonPrimitive(false),
         ),
     )
     val levels = facts["thinkingLevelMap"] as? JsonObject
