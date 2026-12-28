@@ -179,6 +179,7 @@ import pi.kit.mob.data.RefusedWorkspace
 import pi.kit.mob.data.Workspace
 import pi.kit.mob.data.WorkspaceRefusal
 import pi.kit.mob.data.WorkspaceStore
+import pi.kit.mob.data.sameDirectory
 import pi.kit.mob.data.rememberedThinkingLevels
 import pi.kit.mob.env.StorageAccess
 import pi.kit.mob.locales.Strings
@@ -900,7 +901,7 @@ internal fun ChatScreen(
      * the reader's next message, and the workspace is where it will be answered.
      */
     fun selectWorkspace(path: String) {
-        if (path == currentWorkspace) return
+        if (sameDirectory(path, currentWorkspace)) return
         if (session.turnInFlight) {
             pendingWorkspace = path
         } else {
@@ -1395,7 +1396,7 @@ internal fun ChatScreen(
                                     // Already in the list is not a failure: the folder is a workspace, and
                                     // what the reader asked for is to work in it.
                                     reason == WorkspaceRefusal.DUPLICATE ->
-                                        WorkspaceStore.list(context, session.env).firstOrNull { it.path == folder }
+                                        WorkspaceStore.find(context, session.env, folder)
 
                                     else -> null
                                 }
@@ -5438,13 +5439,13 @@ private fun Composer(
                 savedDefault = saved.defaultWorkspace,
             )
             val defaultWorkspacePath = saved.defaultWorkspace.ifBlank { session.env.workspacePath }
-            val currentWorkspaceEntry = workspaces.firstOrNull { it.path == currentWorkspace }
+            val currentWorkspaceEntry = workspaces.firstOrNull { sameDirectory(it.path, currentWorkspace) }
             // The default's name while the agent is still resolving where it was launched:
             // the state flow that carries the workspace is empty for the first frames, and a
             // chip with a folder glyph and no word is a control that looks broken.
             val workspaceLabel = currentWorkspaceEntry?.label
                 ?: java.io.File(currentWorkspace).name.ifBlank {
-                    workspaces.firstOrNull { it.path == defaultWorkspacePath }?.label
+                    workspaces.firstOrNull { sameDirectory(it.path, defaultWorkspacePath) }?.label
                         ?: java.io.File(defaultWorkspacePath).name
                 }
             val chipState = rememberLazyListState()
@@ -7468,10 +7469,10 @@ private fun WorkspaceMenu(
 
     workspaces.forEach { workspace ->
         PiMenuRow(
-            title = text.chat.workspaceChip(workspace.label, workspace.path == defaultPath),
+            title = text.chat.workspaceChip(workspace.label, sameDirectory(workspace.path, defaultPath)),
             summary = workspace.displayPath(home),
             summaryLines = 2,
-            selected = workspace.path == current,
+            selected = sameDirectory(workspace.path, current),
             onClick = { pick { onPick(workspace.path) } },
         )
     }

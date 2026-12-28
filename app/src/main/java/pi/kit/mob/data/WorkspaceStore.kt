@@ -12,6 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import pi.kit.mob.env.TermuxEnv
 import java.io.File
+import java.nio.file.Files
 
 /**
  * One directory a conversation may be started in.
@@ -19,7 +20,8 @@ import java.io.File
  * [label] is the directory's own name (`workspace`, `myproject`), because that is the
  * word the reader sees in the composer's chip and the one that identifies the folder
  * among its siblings; the full path is what the menu shows underneath it. A workspace is
- * identified by its path — two folders with the same name are two workspaces.
+ * identified by its directory — two folders with the same name are two workspaces, and
+ * two spellings of one directory are one.
  *
  * [builtIn] marks `$HOME/workspace`, which the app creates and the backup carries. It
  * cannot be removed: it is the directory every fresh install starts in, and a list with
@@ -39,6 +41,22 @@ data class Workspace(
             path
         }
     }
+}
+
+/**
+ * True when two path spellings name the same directory.
+ *
+ * A path is not a directory's identity on Android: `~/storage/shared` is a link to
+ * `/storage/emulated/0`, and `/data/data/<pkg>` and `/data/user/0/<pkg>` are
+ * bind-mounted views of one tree. A string comparison sees them apart. [Files.isSameFile]
+ * follows the link and compares the inode behind both spellings — the same measurement
+ * `BootstrapInstaller` uses for the prefix check (ARCHITECTURE §10.1).
+ */
+internal fun sameDirectory(first: String, second: String): Boolean {
+    if (first == second) return true
+    if (first.isEmpty() || second.isEmpty()) return false
+    return runCatching { Files.isSameFile(File(first).toPath(), File(second).toPath()) }
+        .getOrDefault(false)
 }
 
 /**
@@ -119,16 +137,20 @@ object WorkspaceStore {
     /** The built-in workspace first, then the added ones in the order they were added. */
     fun list(context: Context, env: TermuxEnv): List<Workspace> {
         val builtIn = builtIn(env)
-        val seen = linkedSetOf(builtIn.path)
+        val seen = mutableListOf(builtIn.path)
         return buildList {
             add(builtIn)
             for (path in addedPaths(context)) {
-                if (!seen.add(path)) continue
                 val file = File(path)
                 // A folder the user deleted is not a workspace any more. Dropping it on
                 // read rather than on write means the menu cannot offer a directory that
                 // no longer exists, and nothing has to prune the preference.
                 if (!file.isDirectory) continue
+                // A phone gives one directory several names — `~/storage/shared` is a
+                // link to `/storage/emulated/0` — and both may sit in the preference
+                // from before identity was compared. The first spelling survives.
+                if (seen.any { sameDirectory(it, path) }) continue
+                seen += path
                 add(Workspace(path = path, label = file.name.ifBlank { path }))
             }
         }
@@ -145,19 +167,29 @@ object WorkspaceStore {
         val wanted = path?.trim().orEmpty()
         val all = list(context, env)
         if (wanted.isEmpty()) return defaultOf(context, env, all)
-        return all.firstOrNull { it.path == wanted } ?: defaultOf(context, env, all)
+        return all.firstOrNull { sameDirectory(it.path, wanted) } ?: defaultOf(context, env, all)
     }
 
     /** The workspace [SettingsStore]'s `defaultWorkspace` names, or the built-in one. */
     fun default(context: Context, env: TermuxEnv): Workspace =
         defaultOf(context, env, list(context, env))
 
+    /** The workspace [path] names, in any spelling of its directory, or null. */
+    fun find(context: Context, env: TermuxEnv, path: String): Workspace? {
+        val wanted = path.trim()
+        if (wanted.isEmpty()) return null
+        return list(context, env).firstOrNull { sameDirectory(it.path, wanted) }
+    }
+
     private fun defaultOf(context: Context, env: TermuxEnv, all: List<Workspace>): Workspace {
         // The preference rather than the settings snapshot: this is called from the
         // composer's chip on every frame, and a snapshot read would build a
         // `ProfileStore` — which parses `pikit-config.json` — to answer a path.
         val wanted = SettingsStore.defaultWorkspace(context).trim()
-        return all.firstOrNull { it.path == wanted } ?: all.first()
+        if (wanted.isNotEmpty()) {
+            all.firstOrNull { sameDirectory(it.path, wanted) }?.let { return it }
+        }
+        return all.first()
     }
 
     /** Adds [path]; returns the workspace, or the reason it cannot be one. */
@@ -166,7 +198,9 @@ object WorkspaceStore {
         val refusal = refusal(env, normalised)
         if (refusal != null) return Result.failure(RefusedWorkspace(refusal))
         val added = addedPaths(context)
-        if (normalised in added || normalised == env.workspacePath) {
+        if (added.any { sameDirectory(it, normalised) } ||
+            sameDirectory(normalised, env.workspacePath)
+        ) {
             // Already there is not an error the user has to read: the menu simply shows
             // it once. The caller reports nothing and closes.
             return Result.failure(RefusedWorkspace(WorkspaceRefusal.DUPLICATE))
@@ -178,13 +212,17 @@ object WorkspaceStore {
 
     /** Removes an added workspace. The built-in one is refused and returns false. */
     fun remove(context: Context, env: TermuxEnv, path: String): Boolean {
-        if (path == env.workspacePath) return false
+        if (sameDirectory(path, env.workspacePath)) return false
         val added = addedPaths(context)
-        if (path !in added) return false
-        write(context, added - path)
+        val removed = added.filter { sameDirectory(it, path) }
+        if (removed.isEmpty()) return false
+        write(context, added.filterNot { it in removed })
         // A removed workspace cannot stay the default: the next new conversation would
         // launch the agent in a directory the menu no longer offers.
-        SettingsStore.clearDefaultWorkspace(context, path)
+        val default = SettingsStore.defaultWorkspace(context)
+        if (default.isNotEmpty() && sameDirectory(default, path)) {
+            SettingsStore.clearDefaultWorkspace(context, default)
+        }
         _revision.value += 1
         return true
     }
@@ -208,7 +246,7 @@ object WorkspaceStore {
     /** The reason [path] cannot be a workspace, or null when it can. */
     fun refusal(env: TermuxEnv, path: String): WorkspaceRefusal? {
         if (path.isBlank()) return WorkspaceRefusal.BLANK
-        if (!path.startsWith("/")) return WorkspaceRefusal.NOT_ABSOLUTE
+        if (!File(path).isAbsolute) return WorkspaceRefusal.NOT_ABSOLUTE
         val file = File(path)
         // Existence and "is a directory" are the only two answers left: a workspace is a
         // directory the reader pointed at, and everything else is theirs to decide.
@@ -221,7 +259,7 @@ object WorkspaceStore {
         val raw = prefs(context).getString(KEY_ADDED, null) ?: return emptyList()
         return runCatching {
             val array = Json.parseToJsonElement(raw) as JsonArray
-            array.mapNotNull { it.jsonPrimitive.contentOrNull }.filter { it.startsWith("/") }
+            array.mapNotNull { it.jsonPrimitive.contentOrNull }.filter { File(it).isAbsolute }
         }.getOrDefault(emptyList())
     }
 

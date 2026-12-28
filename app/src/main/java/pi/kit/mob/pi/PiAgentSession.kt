@@ -16,6 +16,7 @@ import pi.kit.mob.data.PiSettings
 import pi.kit.mob.data.ProfileAddressing
 import pi.kit.mob.data.SettingsStore
 import pi.kit.mob.data.WorkspaceStore
+import pi.kit.mob.data.sameDirectory
 import pi.kit.mob.data.apiName
 import pi.kit.mob.data.baseUrlName
 import pi.kit.mob.data.normalizeApiBaseUrl
@@ -587,7 +588,7 @@ class PiAgentSession internal constructor(
      */
     fun selectWorkspace(path: String, interrupt: Boolean = false) {
         val wanted = path.trim()
-        if (wanted.isBlank() || wanted == _workspace.value) return
+        if (wanted.isBlank() || sameDirectory(wanted, _workspace.value)) return
         if (turnInFlight && !interrupt) return
         _workspace.value = wanted
         // This conversation is leaving the one it was in: the fresh child has to open an
@@ -1355,10 +1356,10 @@ class PiAgentSession internal constructor(
      * does nothing.
      */
     private fun adoptWorkspaces(summaries: List<SessionSummary>) {
-        val existing = WorkspaceStore.list(appContext, env).mapTo(HashSet()) { it.path }
+        val existing = WorkspaceStore.list(appContext, env)
         summaries.asSequence()
             .map { it.workspace.orEmpty().trim() }
-            .filter { it.startsWith("/") && it !in existing }
+            .filter { it.startsWith("/") && existing.none { w -> sameDirectory(w.path, it) } }
             .distinct()
             .filter { java.io.File(it).isDirectory }
             .forEach { path -> WorkspaceStore.add(appContext, env, path) }

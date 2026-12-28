@@ -94,6 +94,7 @@ import kotlinx.coroutines.launch
 import pi.kit.mob.R
 import pi.kit.mob.data.AgentMode
 import pi.kit.mob.data.Workspace
+import pi.kit.mob.data.sameDirectory
 import pi.kit.mob.locales.Strings
 import pi.kit.mob.locales.strings
 import pi.kit.mob.pi.PiAgentSession
@@ -1510,20 +1511,27 @@ internal fun sessionGroups(
     chip: (String, Boolean) -> String,
 ): List<SessionGroup> {
     if (sessions.isEmpty()) return emptyList()
-    val byPath = workspaces.associateBy { it.path }
     val groups = LinkedHashMap<String, MutableList<PiAgentSession.SessionSummary>>()
     for (session in sessions) {
         val path = session.workspace.orEmpty()
-        groups.getOrPut(path) { mutableListOf() }.add(session)
+        // One directory has several spellings; a `cwd` in another one belongs in the
+        // same section, not a second section with the same heading.
+        val key = when {
+            path.isBlank() -> path
+            else -> workspaces.firstOrNull { sameDirectory(it.path, path) }?.path
+                ?: groups.keys.firstOrNull { it.isNotBlank() && sameDirectory(it, path) }
+                ?: path
+        }
+        groups.getOrPut(key) { mutableListOf() }.add(session)
     }
     return groups.map { (path, items) ->
-        val workspace = byPath[path]
+        val workspace = if (path.isBlank()) null else workspaces.firstOrNull { sameDirectory(it.path, path) }
         val label = when {
             path.isBlank() -> unknownLabel
             // The name the composer's *menu* gives it, `（默认）` included: the headings
             // are a list, and a list is where the mark belongs. The chip above the composer
             // is the one place that says the folder's own name alone.
-            workspace != null -> chip(workspace.label, path == defaultPath)
+            workspace != null -> chip(workspace.label, sameDirectory(path, defaultPath))
             else -> java.io.File(path).name.ifBlank { path }
         }
         SessionGroup(

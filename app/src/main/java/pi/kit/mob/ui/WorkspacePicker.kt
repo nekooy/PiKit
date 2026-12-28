@@ -41,6 +41,7 @@ import kotlinx.coroutines.withContext
 import pi.kit.mob.R
 import pi.kit.mob.data.Workspace
 import pi.kit.mob.data.WorkspaceStore
+import pi.kit.mob.data.sameDirectory
 import pi.kit.mob.env.TermuxEnv
 import pi.kit.mob.locales.Strings
 import pi.kit.mob.ui.kit.LocalPiBackdrop
@@ -93,17 +94,19 @@ internal fun rememberWorkspaceList(
 }
 
 /**
- * The absolute paths that are already workspaces.
+ * The workspaces that are already in the list.
  *
  * The picker's rows carry an `已添加` badge from this, and it is read here rather than
  * threaded down because the two places that open the picker are different pages and the
- * store is the one owner of the set.
+ * store is the one owner of the set. The rows compare by directory identity, not by the
+ * spelling a listing happens to use — the picker can reach a workspace through either
+ * name for its directory.
  */
 @Composable
-internal fun rememberWorkspacePaths(context: Context, env: TermuxEnv): Set<String> {
+internal fun rememberWorkspacePaths(context: Context, env: TermuxEnv): List<Workspace> {
     val revision by WorkspaceStore.revision.collectAsStateWithLifecycle()
     return remember(revision, context, env) {
-        WorkspaceStore.list(context, env).map { it.path }.toSet()
+        WorkspaceStore.list(context, env)
     }
 }
 
@@ -156,8 +159,8 @@ internal fun WorkspacePickerSheet(
     home: String,
     /** `/sdcard`, or null on a device that does not have one. */
     shared: String?,
-    /** Absolute paths that are already workspaces, so the list can say so. */
-    existing: Set<String>,
+    /** Workspaces that are already in the list, so the list can say so. */
+    existing: List<Workspace>,
     /** Android's "all files access": without it, `/sdcard` cannot be listed. */
     granted: Boolean,
     onGrant: () -> Unit,
@@ -331,7 +334,7 @@ internal fun WorkspacePickerSheet(
                 )
             }
             directories.forEach { directory ->
-                val added = directory.absolutePath in existing
+                val added = existing.any { sameDirectory(it.path, directory.absolutePath) }
                 ArrowPreference(
                     title = directory.name,
                     // The trailing badge sits beside the library's own arrow, which is what
@@ -493,7 +496,7 @@ internal fun WorkspaceSheet(
     onDismiss: () -> Unit,
 ) {
     fun removable(workspace: Workspace): Boolean =
-        !workspace.builtIn && workspace.path != defaultPath
+        !workspace.builtIn && !sameDirectory(workspace.path, defaultPath)
 
     PiSheet(
         show = show,
@@ -512,10 +515,10 @@ internal fun WorkspaceSheet(
                     RadioButtonPreference(
                         title = text.chat.workspaceChip(
                             workspace.label,
-                            workspace.path == defaultPath,
+                            sameDirectory(workspace.path, defaultPath),
                         ),
                         summary = workspace.displayPath(home),
-                        selected = workspace.path == defaultPath,
+                        selected = sameDirectory(workspace.path, defaultPath),
                         onClick = { onPick(workspace.path) },
                         endActions = if (removable(workspace)) {
                             {

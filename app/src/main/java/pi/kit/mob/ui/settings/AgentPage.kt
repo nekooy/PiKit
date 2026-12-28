@@ -41,6 +41,7 @@ import pi.kit.mob.data.RefusedWorkspace
 import pi.kit.mob.data.WorkspaceRefusal
 import pi.kit.mob.env.StorageAccess
 import pi.kit.mob.data.WorkspaceStore
+import pi.kit.mob.data.sameDirectory
 import pi.kit.mob.env.AgentContext
 import pi.kit.mob.env.BatteryOptimisation
 import pi.kit.mob.locales.Strings
@@ -113,7 +114,7 @@ internal fun AgentPage(
         savedDefault = saved.defaultWorkspace,
     )
     val defaultWorkspacePath = saved.defaultWorkspace.ifBlank { session.env.workspacePath }
-    val defaultWorkspace = workspaces.firstOrNull { it.path == defaultWorkspacePath }
+    val defaultWorkspace = workspaces.firstOrNull { sameDirectory(it.path, defaultWorkspacePath) }
     val defaultWorkspaceName = defaultWorkspace?.label
         ?: java.io.File(defaultWorkspacePath).name.ifBlank { defaultWorkspacePath }
     // The restart is two suspending calls — stop, then start — and pi takes about two
@@ -242,8 +243,7 @@ internal fun AgentPage(
                             // Already in the list: the reader picked the folder they want to be
                             // the default, and it already is a workspace.
                             reason == WorkspaceRefusal.DUPLICATE ->
-                                WorkspaceStore.list(context, session.env)
-                                    .firstOrNull { it.path == folder }
+                                WorkspaceStore.find(context, session.env, folder)
 
                             else -> null
                         }

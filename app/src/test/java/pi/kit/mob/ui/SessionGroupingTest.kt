@@ -1,5 +1,7 @@
 package pi.kit.mob.ui
 
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -148,6 +150,30 @@ class SessionGroupingTest {
 
         assertEquals(listOf("workspace（默认）", "app"), sections.map { it.label })
         assertEquals(listOf(1, 1), sections.map { it.sessions.size })
+    }
+
+    @Test
+    fun `two spellings of one directory are one section`() {
+        val folder = Files.createTempDirectory("session-grouping-test").toFile()
+        val actual = File(folder, "obs 笔记").apply { mkdirs() }
+        val spelling = File(actual, "../${actual.name}").absolutePath
+        val list = listOf(Workspace(path = actual.absolutePath, label = "obs 笔记"))
+
+        val grouped = sessionGroups(
+            sessions = listOf(
+                summary("$folder/a.jsonl", actual.absolutePath, modifiedAt = 20),
+                summary("$folder/b.jsonl", spelling, modifiedAt = 10),
+            ),
+            workspaces = list,
+            defaultPath = actual.absolutePath,
+            unknownLabel = "No workspace recorded",
+            chip = ::chip,
+        )
+
+        assertEquals(1, grouped.size)
+        assertEquals(2, grouped.single().sessions.size)
+        assertEquals("obs 笔记（默认）", grouped.single().label)
+        assertEquals(actual.absolutePath, grouped.single().key)
     }
 
     @Test
