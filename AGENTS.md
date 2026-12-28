@@ -538,7 +538,7 @@ and `ShellEnvironment.forPiAgent`) must give the reader what typing `pi` in the 
 gives: the same bundled pi, `$HOME/.pi/agent` settings, prompt, `AGENTS.md`, skills,
 extensions, tool loadout, model route, thinking level and session directory. When a pi
 release moves the interactive path, read the changelog for both paths and give the
-RPC work path the equivalent in the same change — pi 1.10.0's unchanged-row transcript
+RPC work path the equivalent in the same change — pi 1.12.0's unchanged-row transcript
 cache is regular-mode TUI only and never reaches `--mode rpc`. A difference kept on
 purpose is named with its measurement in ARCHITECTURE §17; an app-only round trip,
 copy or limit — a performance or compatibility difference — is a regression, not a

@@ -15,7 +15,7 @@ settings, prompt, `AGENTS.md`, skills, extensions, tool loadout, model route, th
 level and session directory are its definition; a performance or compatibility
 difference is a defect unless this chapter names its reason. When a pi release moves the interactive path, read its
 changelog for both paths and give the RPC work path the equivalent in the same change:
-pi 1.10.0's unchanged-row transcript cache is `tui-main-screen` regular mode only and
+pi 1.12.0's unchanged-row transcript cache is `tui-main-screen` regular mode only and
 never reaches `--mode rpc`, so the app cannot count on it. Two differences fixed here:
 the terminal's login shell now carries `PIKIT_WORKSPACE` for its cwd (the permission
 extension fell back to `$HOME/workspace` for a hand-run `pi` in another workspace),
@@ -158,7 +158,7 @@ one door chat mode keeps open because the alternative is a prompt pi has decorat
 
 `--no-skills` is also what keeps the bundled `pikit-doc` skill out of chat. It is a
 package skill of the registered `pikit-web` package (declared through that package's
-`pi.skills`; §3), discovered by work mode and a terminal `pi`; pi 1.10.0's resource
+`pi.skills`; §3), discovered by work mode and a terminal `pi`; pi 1.12.0's resource
 loader keeps only its explicit `--skill` paths in the noSkills branch, and no chat
 launch passes one. Do not add one to make the manual reach chat.
 

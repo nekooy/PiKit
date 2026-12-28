@@ -28,7 +28,7 @@ activityCompose = "1.13.1"
 composeBom = "2026.12.00"
 coroutines = "1.11.0"
 serialization = "1.13.0"
-okio = "3.18.2"
+okio = "3.19.0"
 # JLaTeXMath's Android port: the typesetter, and the OpenType metrics it carries as
 # its own font files. It replaced `io.github.huarangmeng:latex-*`, whose KaTeX
 # metrics were correct and 21.7 ms per formula — the measurement is in
